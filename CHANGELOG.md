@@ -1,3 +1,10 @@
+# [1.13.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.12.0...v1.13.0) (2026-12-25)
+
+
+### Features
+
+* 2D vector minimap, free-fly orbit, Z-fighting fix, LiDAR layer/overrides, batch 8-view capture, windows & raised shapes ([3998d92](https://github.com/terrawalk-labs/unical-walk/commit/3998d92eac4244bbc93c8fcc055092591a706735))
+
 # [1.12.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.11.0...v1.12.0) (2026-12-25)
 
 
