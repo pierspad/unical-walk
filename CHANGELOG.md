@@ -1,3 +1,10 @@
+# [1.4.0](https://github.com/pierspad/unical-walk/compare/v1.3.0...v1.4.0) (2026-12-25)
+
+
+### Features
+
+* add 67 enterable Cubo lobbies, pan/zoom 3D minimap, uncapped orbit zoom, expanded SE bbox, and 568 Mapillary refs ([567a1a2](https://github.com/pierspad/unical-walk/commit/567a1a2a77240b19138b1c5380e09025416a37ba))
+
 # [1.3.0](https://github.com/pierspad/unical-walk/compare/v1.2.0...v1.3.0) (2026-12-25)
 
 
