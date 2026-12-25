@@ -18,7 +18,7 @@ try {
     await page.fill("#search-input","30A");
     await page.locator(".sr-item").filter({hasText:"30A"}).first().click();
     await page.click('[data-dir="NE"]');
-    assert.match(await page.getAttribute("#tracer-earth-link","href"), /earth\.google\.com.*45h,55t/);
+    assert.match(await page.getAttribute("#tracer-earth-link","href"), /earth\.google\.com.*45h,60t/);
   }
   async function discard() {
     const closed = page.evaluate(() => new Promise(resolve =>
@@ -27,28 +27,54 @@ try {
     await closed;
   }
   await select();
-  // Test getDisplayMedia with a synthetic browser stream. No external media.
+  // Test persistent 1-permission getDisplayMedia reuse with a synthetic browser stream.
+  assert.equal(await page.isChecked("#delay"), true);
+  assert.match(await page.textContent("label.delay"), /7\s*s/);
+  await page.uncheck("#delay");
   await page.evaluate(() => {
+    window.gdmCalls = 0;
+    window.openCalls = [];
+    window._origOpen = window.open;
+    window.open = (url, target) => {
+      window.openCalls.push({ url, target });
+      return { closed: false };
+    };
     const canvas = document.createElement("canvas");
     canvas.width = 1440;
     canvas.height = 900;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff";
-    ctx.fillRect(0,0,720,900);
+    ctx.fillRect(0, 0, 720, 900);
     navigator.mediaDevices.getDisplayMedia = async () => {
+      window.gdmCalls++;
       window.testStream = canvas.captureStream(10);
       const timer = setInterval(() => {
         if (!window.testStream.active) return clearInterval(timer);
         ctx.fillStyle = "#141414";
-        ctx.fillRect(720,0,720,900);
+        ctx.fillRect(720, 0, 720, 900);
       }, 50);
       return window.testStream;
     };
   });
+  // Test persistent capture on E & S so NE remains clean for the file-upload/discard test.
+  await page.click('[data-swdir="E"]');
   await page.click("#capture-tab");
-  await page.waitForSelector("#preview[open]");
-  assert.equal(await page.evaluate(()=>window.testStream.active), false);
-  await discard();
+  await page.waitForSelector("#tracer-empty.hidden", { state: "attached" });
+  assert.equal(await page.evaluate(() => window.gdmCalls), 1);
+  assert.equal(await page.evaluate(() => window.testStream.active), true);
+  assert.equal(await page.isVisible("#capture-status"), true);
+  assert.match(await page.evaluate(() => window.openCalls[0].url), /earth\.google\.com/);
+  assert.equal(await page.evaluate(() => window.openCalls[0].target), "unical_earth_capture");
+  await page.click('[data-swdir="S"]');
+  await page.click("#capture-tab");
+  await page.waitForSelector("#tracer-empty.hidden", { state: "attached" });
+  assert.equal(await page.evaluate(() => window.gdmCalls), 1);
+  assert.equal(await page.evaluate(() => window.openCalls.length), 2);
+  await page.click("#disconnect-capture");
+  assert.equal(await page.evaluate(() => window.testStream.active), false);
+  assert.equal(await page.isVisible("#capture-status"), false);
+  await page.evaluate(() => { window.open = window._origOpen; });
+  await page.click('[data-swdir="NE"]');
   const png = await page.screenshot();
   const upload = () => page.setInputFiles("#tracer-file-input",{name:"test.png",mimeType:"image/png",buffer:png});
   await upload();
@@ -82,7 +108,7 @@ try {
   await page.click("#tool-surface");
   for (const [x,y] of [[360,410],[440,412],[450,500]]) await page.mouse.click(x,y);
   await page.click("#finish-ground");
-  assert.match(await page.textContent("#point-count"),/1 superfici/);
+  assert.match(await page.textContent("#point-count"),/1 forme/);
   assert.deepEqual(errors,[]);
   console.log("30A · Earth, preview, discard, save, reload, removal and line retention OK");
 } finally {

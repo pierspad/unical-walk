@@ -10,7 +10,7 @@ const server = await createServer({
     name: "walk-test",
     transform(source, id) {
       if (id.endsWith("/src/main.js")) {
-        return source.replace("renderer.render(scene, camera);","").replace("renderMinimap3D();","")
+        return source.replace("renderer.render(scene, camera);","").replace("renderMinimap2D();","")
           .replace("await renderer.compileAsync(scene, camera);","") + "\nwindow.walkTest = { keys, look, camera, ominoState, updateOmino, ceilingHeightAt, collision, groundHeightAt, deckAt, setDeckLevel, data: () => manifest };";
       }
     },

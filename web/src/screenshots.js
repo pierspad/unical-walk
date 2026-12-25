@@ -1,4 +1,51 @@
 // Online images stay in this browser. JSON exports contain only a reference.
+export const EARTH_TAB_NAME = "unical_earth_capture";
+
+let activeStream = null;
+let activeVideo = null;
+let earthWin = null;
+const stateListeners = new Set();
+
+function notifyCaptureState() {
+  const active = hasActiveCaptureSession();
+  for (const fn of stateListeners) {
+    try { fn(active); } catch { /* ignore listener errors */ }
+  }
+}
+
+export function hasActiveCaptureSession() {
+  return Boolean(
+    activeStream &&
+    activeStream.active &&
+    activeStream.getVideoTracks().some((t) => t.readyState === "live")
+  );
+}
+
+export function onCaptureStateChange(fn) {
+  stateListeners.add(fn);
+  fn(hasActiveCaptureSession());
+  return () => stateListeners.delete(fn);
+}
+
+export function openEarthTab(url) {
+  if (!url) return null;
+  // Do NOT pass noopener: reusing the named tab requires keeping the window handle.
+  earthWin = window.open(url, EARTH_TAB_NAME);
+  return earthWin;
+}
+
+export function stopCaptureSession() {
+  if (activeStream) {
+    activeStream.getTracks().forEach((track) => track.stop());
+  }
+  if (activeVideo) {
+    activeVideo.srcObject = null;
+  }
+  activeStream = null;
+  activeVideo = null;
+  notifyCaptureState();
+}
+
 export async function localImage(key, action, blob) {
   const cache = await caches.open("unical-studio-images-v1");
   const path = new URL("./private/" + encodeURIComponent(key), location.href);
@@ -9,39 +56,111 @@ export async function localImage(key, action, blob) {
   return response.blob();
 }
 
-export async function captureTab(delay = 0) {
-  if (!navigator.mediaDevices?.getDisplayMedia) throw Error("Usa File o Ctrl+V in questo browser");
-  const stream = await navigator.mediaDevices.getDisplayMedia({
-    video: {displaySurface: "browser", width: {ideal: 2560}, height: {ideal: 1440}},
-    audio: false, selfBrowserSurface: "exclude", monitorTypeSurfaces: "exclude"
-  });
-  try {
+export async function captureTab(options = {}) {
+  const { url, delayMs = 0, onCountdown } = typeof options === "number" ? { delayMs: options } : options;
+
+  if (!hasActiveCaptureSession()) {
+    if (!navigator.mediaDevices?.getDisplayMedia) throw Error("Usa File o Ctrl+V in questo browser");
+    if (url) openEarthTab(url);
+
+    const displayOptions = {
+      video: { displaySurface: "browser", width: { ideal: 2560 }, height: { ideal: 1440 } },
+      audio: false,
+      selfBrowserSurface: "exclude",
+      monitorTypeSurfaces: "exclude",
+    };
+
+    if (typeof window.CaptureController === "function") {
+      try {
+        const controller = new window.CaptureController();
+        controller.setFocusBehavior("no-focus-change");
+        displayOptions.controller = controller;
+      } catch {
+        // Ignore if browser does not support setFocusBehavior
+      }
+    }
+
+    const stream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
     const video = document.createElement("video");
     video.muted = true;
+    video.playsInline = true;
     video.srcObject = stream;
+
     let timer;
     try {
-      await Promise.race([video.play(), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Error("Scheda non disponibile. Riprova o usa File.")), 10000);
-      })]);
-    } finally { clearTimeout(timer); }
-    if (delay) {
-      await new Promise((resolve,reject) => {
-        const timeout = setTimeout(resolve,delay);
-        stream.getVideoTracks()[0].addEventListener("ended", () => {
-          clearTimeout(timeout);
-          reject(Error("Acquisizione interrotta"));
-        }, {once:true});
-      });
+      await Promise.race([
+        video.play(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Error("Scheda non disponibile. Riprova o usa File.")), 10000);
+        }),
+      ]);
+    } catch (err) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0);
-    return await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-  } finally {
-    stream.getTracks().forEach(track => track.stop());
+
+    activeStream = stream;
+    activeVideo = video;
+    const track = stream.getVideoTracks()[0];
+    track?.addEventListener("ended", () => stopCaptureSession(), { once: true });
+    notifyCaptureState();
+  } else if (url) {
+    openEarthTab(url);
   }
+
+  if (delayMs > 0) {
+    const endAt = Date.now() + delayMs;
+    const track = activeStream?.getVideoTracks()[0];
+    await new Promise((resolve, reject) => {
+      let intervalId;
+      let timeoutId;
+      const cleanup = () => {
+        clearInterval(intervalId);
+        clearTimeout(timeoutId);
+        track?.removeEventListener("ended", onEnded);
+      };
+      const onEnded = () => {
+        cleanup();
+        reject(Error("Acquisizione interrotta"));
+      };
+      track?.addEventListener("ended", onEnded, { once: true });
+      const tick = () => {
+        const rem = Math.max(0, endAt - Date.now());
+        onCountdown?.(Math.ceil(rem / 1000));
+      };
+      tick();
+      intervalId = setInterval(tick, 250);
+      timeoutId = setTimeout(() => {
+        cleanup();
+        resolve();
+      }, delayMs);
+    });
+  }
+
+  if (!activeVideo || !activeVideo.videoWidth || !activeVideo.videoHeight) {
+    throw Error("Scheda non pronta. Riprova.");
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = activeVideo.videoWidth;
+  canvas.height = activeVideo.videoHeight;
+  canvas.getContext("2d").drawImage(activeVideo, 0, 0);
+
+  // Reject completely blank/uniform frames without tearing down the live share session
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = 32;
+  const pCtx = probe.getContext("2d");
+  pCtx.drawImage(canvas, 0, 0, 32, 32);
+  const pixels = pCtx.getImageData(0, 0, 32, 32).data;
+  const luminance = [];
+  for (let i = 0; i < pixels.length; i += 4) luminance.push((pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3);
+  if (Math.max(...luminance) - Math.min(...luminance) < 8) {
+    throw Error("Immagine uniforme. Attendi il caricamento e riprova.");
+  }
+
+  return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
 export function asUrl(blob) {
@@ -63,10 +182,10 @@ export async function review(url, title, replacing) {
   canvas.width = canvas.height = 32;
   const ctx = canvas.getContext("2d");
   ctx.drawImage(img, 0, 0, 32, 32);
-  const pixels = ctx.getImageData(0,0,32,32).data;
+  const pixels = ctx.getImageData(0, 0, 32, 32).data;
   const luminance = [];
-  for (let i=0; i<pixels.length; i+=4) luminance.push((pixels[i]+pixels[i+1]+pixels[i+2])/3);
-  if (Math.max(...luminance)-Math.min(...luminance) < 8) throw Error("Immagine uniforme. Attendi il caricamento e riprova.");
+  for (let i = 0; i < pixels.length; i += 4) luminance.push((pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3);
+  if (Math.max(...luminance) - Math.min(...luminance) < 8) throw Error("Immagine uniforme. Attendi il caricamento e riprova.");
   dialog.querySelector("h3").textContent = title;
   dialog.querySelector("#quality").textContent = [
     w + " × " + h + " px",
@@ -75,7 +194,7 @@ export async function review(url, title, replacing) {
   ].filter(Boolean).join(" · ");
   dialog.returnValue = "";
   dialog.showModal();
-  await new Promise(resolve => dialog.addEventListener("close", resolve, {once:true}));
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
   img.removeAttribute("src");
   return dialog.returnValue === "save";
 }

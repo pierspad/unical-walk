@@ -507,14 +507,24 @@ def main() -> int:
         if type(observed) is int and 1 <= observed <= 100:
             levels = observed
         explicit_h = parse_float(tags.get("height"))
+        ignore_lidar = bool(survey_rec.get("ignore_lidar"))
+        height_override = parse_float(survey_rec.get("height_override_m"))
+        if height_override is not None and not (1.0 <= height_override <= 150.0):
+            height_override = None
         lidar_rec = lidar_heights.get(bid) or {}
-        lidar_q = lidar_rec.get("quality")
-        lidar_h = parse_float(lidar_rec.get("height_m")) if lidar_q in ("high", "stepped") else None
-        lidar_dsm = parse_float(lidar_rec.get("dsm_median_m")) if lidar_q in ("high", "stepped") else None
-        lidar_src = "lidar_mase" if lidar_q == "high" else "lidar_mase_stepped"
-        if lidar_h is not None and not (2.5 <= lidar_h <= 45.0):
+        if ignore_lidar:
+            lidar_q = None
             lidar_h = None
             lidar_dsm = None
+            lidar_src = "estimated"
+        else:
+            lidar_q = lidar_rec.get("quality")
+            lidar_h = parse_float(lidar_rec.get("height_m")) if lidar_q in ("high", "stepped") else None
+            lidar_dsm = parse_float(lidar_rec.get("dsm_median_m")) if lidar_q in ("high", "stepped") else None
+            lidar_src = "lidar_mase" if lidar_q == "high" else "lidar_mase_stepped"
+            if lidar_h is not None and not (2.5 <= lidar_h <= 45.0):
+                lidar_h = None
+                lidar_dsm = None
         floor_h = float(cfg["campus"]["default_floor_height_m"])
 
         landmark_kind = is_landmark_candidate(tags, poly)
@@ -618,6 +628,11 @@ def main() -> int:
                 else:
                     levels = 4.0
                     top_z = max(bridge_z_here + tower_above_deck, ground_avg + 16.0)
+
+        if height_override is not None:
+            height = height_override
+            top_z = ground_avg + height_override
+            height_source = "survey"
 
         osm_roof = tags.get("roof:shape")
         roof_hint = lidar_rec.get("roof_hint")

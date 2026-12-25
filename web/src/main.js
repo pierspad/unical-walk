@@ -1,4 +1,3 @@
-import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import {createWalkCollision} from "./walk-collision.js";
 import {reconstruction} from "./reconstruction.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
@@ -1240,13 +1239,15 @@ function setMode(next) {
   updateFpsPrompt();
 
   if (mode === "omino") {
-    modeHint.textContent = "Click scena: mouse-look · M mappa · H menù · R respawn";
+    modeHint.innerHTML = `<kbd>WASD</kbd> muovi · <kbd>Shift</kbd> corri · <kbd>Spazio</kbd> salta · <kbd>Click</kbd> guarda · <kbd>V</kbd> 1ª/3ª · <kbd>L</kbd> ponte · <kbd>M</kbd> mappa · <kbd>R</kbd> respawn`;
+    if (camera.near !== 0.12) { camera.near = 0.12; camera.updateProjectionMatrix(); }
   } else if (mode === "car") {
     if (document.pointerLockElement) document.exitPointerLock?.();
-    modeHint.textContent = "WASD guida · Spazio freno · Shift boost · M mappa";
+    modeHint.innerHTML = `<kbd>W/S</kbd> gas/retro · <kbd>A/D</kbd> sterza · <kbd>Spazio</kbd> freno · <kbd>Shift</kbd> turbo · <kbd>Trascina</kbd> guarda · <kbd>M</kbd> mappa · <kbd>R</kbd> respawn`;
+    if (camera.near !== 0.12) { camera.near = 0.12; camera.updateProjectionMatrix(); }
   } else {
     if (document.pointerLockElement) document.exitPointerLock?.();
-    modeHint.textContent = "Trascina ruota · Doppio click focalizza · Rotella zoom vicino · WASD/QE sposta · Destro pan";
+    modeHint.innerHTML = `<kbd>WASD</kbd> muovi · <kbd>Spazio</kbd> sali · <kbd>C</kbd> scendi · <kbd>Shift</kbd> veloce · <kbd>Sinistro</kbd> ruota · <kbd>Destro</kbd> sposta · <kbd>Rotella</kbd> zoom · <kbd>2×Click</kbd> vola lì`;
     const target = car.visible ? car.position : omino.position;
     orbitGlideTarget = null;
     orbitGlideCam = null;
@@ -1506,26 +1507,87 @@ renderer.domElement.addEventListener("wheel", (e) => {
   }
 }, { passive: true });
 
-// --- Real 3D Top-Down Orthographic Minimap (centered & STRICTLY ZERO void borders!) ---
-const miniCam = new THREE.OrthographicCamera(-300, 300, 300, -300, 10, 1200);
-miniCam.up.set(0, 0, -1); // North-up
+// --- Fast 2D Vector Minimap (powered by campus_map.json, zero WebGL overhead!) ---
+let campusMapRaw = null;
+let minimapData = null;
+let mmLastKey = "";
+
+function prepareMinimapData(cm) {
+  if (!cm) return null;
+  const origin = cm.origin || manifest?.origin_latlon || { lat: 39.3622, lon: 16.226 };
+  const cosL = Math.cos(THREE.MathUtils.degToRad(origin.lat));
+  const proj = (lon, lat) => [
+    THREE.MathUtils.degToRad(lon - origin.lon) * EARTH_R * cosL,
+    -THREE.MathUtils.degToRad(lat - origin.lat) * EARTH_R,
+  ];
+  const withBox = (rawPts) => {
+    const pts = [];
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [lon, lat] of rawPts) {
+      const [x, z] = proj(lon, lat);
+      pts.push([x, z]);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    return { pts, minX, maxX, minZ, maxZ };
+  };
+
+  const areas = [];
+  for (const a of cm.areas || []) {
+    if (!a.ring || a.ring.length < 3) continue;
+    areas.push({ kind: a.kind, ...withBox(a.ring) });
+  }
+  const roads = [];
+  for (const r of cm.roads || []) {
+    if (!r.line || r.line.length < 2) continue;
+    roads.push({ kind: r.kind, ...withBox(r.line) });
+  }
+  const bridge = (cm.bridge || []).map(([lon, lat]) => proj(lon, lat));
+  const buildings = [];
+  for (const bl of cm.buildings || []) {
+    if (!bl.ring || bl.ring.length < 3) continue;
+    const [cx, cz] = proj(bl.lon, bl.lat);
+    buildings.push({ name: bl.name, category: bl.category, cx, cz, ...withBox(bl.ring) });
+  }
+  const treesMapped = [];
+  const treesOther = [];
+  for (const t of cm.trees || []) {
+    const [x, z] = proj(t[0], t[1]);
+    if (t[2]) treesMapped.push([x, z]);
+    else treesOther.push([x, z]);
+  }
+  const venues = [];
+  for (const v of cm.venues || []) {
+    if (!v.name) continue;
+    const [x, z] = proj(v.lon, v.lat);
+    venues.push({ label: v.name, x, z });
+  }
+  mmLastKey = "";
+  return { areas, roads, bridge, buildings, treesMapped, treesOther, venues };
+}
 
 function syncMinimapResolution() {
   const rect = minimap.getBoundingClientRect();
   const rw = Math.max(80, Math.round(rect.width));
   const rh = Math.max(80, Math.round(rect.height));
-  if (minimap.width !== rw || minimap.height !== rh) {
-    minimap.width = rw;
-    minimap.height = rh;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const bw = Math.round(rw * dpr);
+  const bh = Math.round(rh * dpr);
+  if (minimap.width !== bw || minimap.height !== bh) {
+    minimap.width = bw;
+    minimap.height = bh;
+    mmLastKey = "";
   }
-  return { rw, rh, rect };
+  return { rw, rh, dpr, rect };
 }
 
-function getMiniBounds() {
+function getMiniBounds(size = syncMinimapResolution()) {
   const b = manifest?.terrain_bounds_gltf || { x_min: -650, x_max: 630, z_min: -820, z_max: 1060 };
   const fullW = b.x_max - b.x_min;
   const fullH = b.z_max - b.z_min;
-  const { rw, rh } = syncMinimapResolution();
+  const { rw, rh } = size;
   const aspect = rw / rh;
 
   // Largest centered rectangle matching viewport aspect that stays 100% INSIDE terrain bounds (zero void!)
@@ -1540,7 +1602,7 @@ function getMiniBounds() {
     mmCenter.z = p.z;
     mmCenter.initialized = true;
   } else if (mmFollowPlayer) {
-    const p = mode === "car" ? carState.pos : ominoState.pos;
+    const p = mode === "orbit" ? orbit.target : mode === "car" ? carState.pos : ominoState.pos;
     mmCenter.x = p.x;
     mmCenter.z = p.z;
   }
@@ -1557,15 +1619,18 @@ function getMiniBounds() {
   };
 }
 
-function worldToMap(x, z, b = getMiniBounds()) {
-  const u = (x - b.x_min) / (b.x_max - b.x_min);
-  const v = (z - b.z_min) / (b.z_max - b.z_min);
-  return [u * minimap.width, v * minimap.height];
+function worldToMap(x, z, b, rw, rh) {
+  const size = rw != null && rh != null ? { rw, rh } : syncMinimapResolution();
+  const bounds = b || getMiniBounds(size);
+  const u = (x - bounds.x_min) / (bounds.x_max - bounds.x_min);
+  const v = (z - bounds.z_min) / (bounds.z_max - bounds.z_min);
+  return [u * size.rw, v * size.rh];
 }
 function mapToWorld(mx, my) {
-  const b = getMiniBounds();
-  const x = b.x_min + (mx / minimap.width) * (b.x_max - b.x_min);
-  const z = b.z_min + (my / minimap.height) * (b.z_max - b.z_min);
+  const size = syncMinimapResolution();
+  const b = getMiniBounds(size);
+  const x = b.x_min + (mx / size.rw) * (b.x_max - b.x_min);
+  const z = b.z_min + (my / size.rh) * (b.z_max - b.z_min);
   return [x, z];
 }
 
@@ -1577,8 +1642,21 @@ let mmLastY = 0;
 minimap.addEventListener("wheel", (e) => {
   e.preventDefault();
   e.stopPropagation();
+  const rect = minimap.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const before = !mmFollowPlayer ? mapToWorld(mx, my) : null;
   const factor = e.deltaY > 0 ? 1.18 : 0.85;
-  mmZoom = THREE.MathUtils.clamp(mmZoom * factor, 0.12, 1.0);
+  mmZoom = THREE.MathUtils.clamp(mmZoom * factor, 0.08, 1.0);
+  if (before) {
+    const size = syncMinimapResolution();
+    const after = getMiniBounds(size);
+    const curX = after.x_min + (mx / size.rw) * (after.x_max - after.x_min);
+    const curZ = after.z_min + (my / size.rh) * (after.z_max - after.z_min);
+    mmCenter.x += before[0] - curX;
+    mmCenter.z += before[1] - curZ;
+  }
+  mmLastKey = "";
   updateMmBtnLabel();
 }, { passive: false });
 
@@ -1600,9 +1678,11 @@ window.addEventListener("pointermove", (e) => {
     mmFollowPlayer = false;
     updateMmBtnLabel();
   }
-  const b = getMiniBounds();
-  mmCenter.x -= (dx / minimap.width) * (b.x_max - b.x_min);
-  mmCenter.z -= (dy / minimap.height) * (b.z_max - b.z_min);
+  const size = syncMinimapResolution();
+  const b = getMiniBounds(size);
+  mmCenter.x -= (dx / size.rw) * (b.x_max - b.x_min);
+  mmCenter.z -= (dy / size.rh) * (b.z_max - b.z_min);
+  mmLastKey = "";
 });
 window.addEventListener("pointerup", (e) => {
   if (!mmDragging) return;
@@ -1611,13 +1691,15 @@ window.addEventListener("pointerup", (e) => {
     const rect = minimap.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
+    const size = syncMinimapResolution();
+    const bounds = getMiniBounds(size);
 
     // Check clickable POIs first!
     const pois = manifest?.pois || [];
     let hitPoi = null;
     let bestD = mmExpanded ? 24 : 12;
     for (const poi of pois) {
-      const [px, py] = worldToMap(poi.pos[0], poi.pos[2]);
+      const [px, py] = worldToMap(poi.pos[0], poi.pos[2], bounds, size.rw, size.rh);
       const d = Math.hypot(clickX - px, clickY - py);
       if (d < bestD) {
         bestD = d;
@@ -1636,6 +1718,7 @@ window.addEventListener("pointerup", (e) => {
       if (mode === "orbit") setMode("omino");
       refreshShadow(ominoState.pos, true);
       if (mmExpanded) setMinimapExpanded(false);
+      mmLastKey = "";
       return;
     }
 
@@ -1656,110 +1739,252 @@ window.addEventListener("pointerup", (e) => {
       refreshShadow(ominoState.pos, true);
     }
     if (mmExpanded) setMinimapExpanded(false);
+    mmLastKey = "";
   }
 });
 
-// Cache the expensive overhead pass. Player, heading and labels stay live.
-const miniTarget = new THREE.WebGLRenderTarget(1,1);
-miniTarget.texture.colorSpace = THREE.SRGBColorSpace;
-const miniQuad = new FullScreenQuad(new THREE.MeshBasicMaterial({
-  map: miniTarget.texture, depthTest: false, depthWrite: false
-}));
-let miniLast = null;
-function renderMinimap3D() {
-  const { rect } = syncMinimapResolution();
+function renderMinimap2D() {
+  const size = syncMinimapResolution();
+  const { rw, rh, dpr, rect } = size;
   if (rect.width < 10 || rect.height < 10) return;
 
-  const b = getMiniBounds();
-  const cx = (b.x_min + b.x_max) * 0.5;
-  const cz = (b.z_min + b.z_max) * 0.5;
-  const halfW = (b.x_max - b.x_min) * 0.5;
-  const halfH = (b.z_max - b.z_min) * 0.5;
-  const now = performance.now();
-  const resized = miniTarget.width !== minimap.width || miniTarget.height !== minimap.height;
-  if (!miniLast || resized || halfW !== miniLast.halfW || now-miniLast.time >= 1000 ||
-      (now-miniLast.time >= 125 && Math.hypot(cx-miniLast.cx,cz-miniLast.cz) >= halfW/minimap.width)) {
-    miniTarget.setSize(minimap.width, minimap.height);
-    miniCam.left = -halfW;
-    miniCam.right = halfW;
-    miniCam.top = halfH;
-    miniCam.bottom = -halfH;
-    miniCam.position.set(cx, 520, cz);
-    miniCam.lookAt(cx, 0, cz);
-    miniCam.updateProjectionMatrix();
-    const prevFog = scene.fog, prevGrass = grassMesh?.visible;
-    scene.fog = null;
-    if (grassMesh) grassMesh.visible = false;
-    renderer.setRenderTarget(miniTarget);
-    renderer.render(scene, miniCam);
-    renderer.setRenderTarget(null);
-    if (grassMesh) grassMesh.visible = prevGrass;
-    scene.fog = prevFog;
-    miniLast = {cx,cz,halfW,time:now};
+  const b = getMiniBounds(size);
+  const p = mode === "orbit" ? orbit.target : mode === "car" ? carState.pos : ominoState.pos;
+  let fx = 0, fz = -1;
+  if (mode === "car") {
+    fx = Math.sin(carState.yaw);
+    fz = Math.cos(carState.yaw);
+  } else if (mode === "orbit") {
+    const dx = orbit.target.x - camera.position.x;
+    const dz = orbit.target.z - camera.position.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-4) {
+      fx = dx / len;
+      fz = dz / len;
+    }
+  } else {
+    fx = -Math.sin(ominoState.camYaw);
+    fz = -Math.cos(ominoState.camYaw);
   }
-  const vpY = window.innerHeight - rect.bottom;
-  renderer.setScissorTest(true);
-  renderer.setViewport(rect.left, vpY, rect.width, rect.height);
-  renderer.setScissor(rect.left, vpY, rect.width, rect.height);
-  miniQuad.render(renderer);
-  renderer.setScissorTest(false);
-  renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+  const lookAngle = Math.atan2(fz, fx);
+  const tw = mode === "omino" && ominoState.targetWalk ? `${Math.round(ominoState.targetWalk.x * 4)},${Math.round(ominoState.targetWalk.z * 4)}` : "";
 
-  const w = minimap.width;
-  const h = minimap.height;
-  mmCtx.clearRect(0, 0, w, h);
+  const key = [
+    rw, rh, dpr, mmExpanded ? 1 : 0, mode,
+    Math.round(b.x_min * 4), Math.round(b.x_max * 4), Math.round(b.z_min * 4), Math.round(b.z_max * 4),
+    Math.round(p.x * 10), Math.round(p.z * 10),
+    Math.round(lookAngle * 100), Math.round(fovH),
+    tw, minimapData ? 1 : 0,
+  ].join("|");
+  if (key === mmLastKey) return;
+  mmLastKey = key;
 
-  // Render real OSM named venues inside expanded M minimap when zoomed in
-  if (mmExpanded && mmZoom < 0.65) {
-    mmCtx.font = "500 9px Inter, system-ui, sans-serif";
-    mmCtx.textBaseline = "middle";
-    for (const v of manifest?.venues || []) {
-      const [px, py] = worldToMap(v.pos[0], v.pos[2], b);
-      if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
-      mmCtx.strokeStyle = "rgba(238, 242, 246, 0.72)";
-      mmCtx.lineWidth = 1.2;
+  const bw = b.x_max - b.x_min;
+  const bh = b.z_max - b.z_min;
+  const pxPerM = rw / bw;
+  const toX = (x) => ((x - b.x_min) / bw) * rw;
+  const toY = (z) => ((z - b.z_min) / bh) * rh;
+  const inView = (item) =>
+    item.maxX >= b.x_min && item.minX <= b.x_max && item.maxZ >= b.z_min && item.minZ <= b.z_max;
+
+  const tracePoly = (pts, close = false) => {
+    mmCtx.moveTo(toX(pts[0][0]), toY(pts[0][1]));
+    for (let i = 1; i < pts.length; i++) mmCtx.lineTo(toX(pts[i][0]), toY(pts[i][1]));
+    if (close) mmCtx.closePath();
+  };
+
+  mmCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // 1. Natural terrain base (matches 3D campus greens)
+  mmCtx.fillStyle = "#243b29";
+  mmCtx.fillRect(0, 0, rw, rh);
+
+  if (minimapData) {
+    // 2. Areas (green, parking, water, plaza)
+    for (const a of minimapData.areas) {
+      if (!inView(a)) continue;
       mmCtx.beginPath();
-      mmCtx.arc(px, py, 2.5, 0, Math.PI * 2);
+      tracePoly(a.pts, true);
+      if (a.kind === "green") mmCtx.fillStyle = "#2f5437";
+      else if (a.kind === "parking") mmCtx.fillStyle = "#3e4a59";
+      else if (a.kind === "water") mmCtx.fillStyle = "#2b6b99";
+      else mmCtx.fillStyle = "#545f6b";
+      mmCtx.fill();
+    }
+
+    // 3. Trees (2 batched fill passes for maximum performance)
+    const treeR = THREE.MathUtils.clamp(pxPerM * 2.2, 1.1, 4.2);
+    if (minimapData.treesOther.length) {
+      mmCtx.fillStyle = "rgba(29, 76, 44, 0.72)";
+      mmCtx.beginPath();
+      for (const [tx, tz] of minimapData.treesOther) {
+        if (tx < b.x_min - 4 || tx > b.x_max + 4 || tz < b.z_min - 4 || tz > b.z_max + 4) continue;
+        const px = toX(tx), py = toY(tz);
+        mmCtx.moveTo(px + treeR, py);
+        mmCtx.arc(px, py, treeR, 0, Math.PI * 2);
+      }
+      mmCtx.fill();
+    }
+    if (minimapData.treesMapped.length) {
+      mmCtx.fillStyle = "rgba(54, 128, 76, 0.82)";
+      mmCtx.beginPath();
+      for (const [tx, tz] of minimapData.treesMapped) {
+        if (tx < b.x_min - 4 || tx > b.x_max + 4 || tz < b.z_min - 4 || tz > b.z_max + 4) continue;
+        const px = toX(tx), py = toY(tz);
+        mmCtx.moveTo(px + treeR, py);
+        mmCtx.arc(px, py, treeR, 0, Math.PI * 2);
+      }
+      mmCtx.fill();
+    }
+
+    // 4. Roads, service roads, footways & steps
+    mmCtx.lineCap = "round";
+    mmCtx.lineJoin = "round";
+    for (const r of minimapData.roads) {
+      if (!inView(r)) continue;
+      mmCtx.beginPath();
+      tracePoly(r.pts, false);
+      if (r.kind === "road") {
+        mmCtx.strokeStyle = "#4b5563";
+        mmCtx.lineWidth = THREE.MathUtils.clamp(pxPerM * 6.0, 1.5, 6.5);
+        mmCtx.setLineDash([]);
+      } else if (r.kind === "service") {
+        mmCtx.strokeStyle = "#3d4654";
+        mmCtx.lineWidth = THREE.MathUtils.clamp(pxPerM * 3.5, 1.0, 3.8);
+        mmCtx.setLineDash([]);
+      } else if (r.kind === "steps") {
+        mmCtx.strokeStyle = "#e6a93c";
+        mmCtx.lineWidth = THREE.MathUtils.clamp(pxPerM * 2.2, 1.2, 2.6);
+        mmCtx.setLineDash([2.5, 2.5]);
+      } else {
+        if (pxPerM < 0.22 && !mmExpanded) continue;
+        mmCtx.strokeStyle = "rgba(180, 192, 206, 0.55)";
+        mmCtx.lineWidth = THREE.MathUtils.clamp(pxPerM * 1.8, 0.8, 2.2);
+        mmCtx.setLineDash([]);
+      }
       mmCtx.stroke();
-      const shortLbl = v.label.length > 22 ? `${v.label.slice(0, 21)}…` : v.label;
-      mmCtx.fillStyle = "rgba(12, 16, 23, 0.75)";
-      const tw = mmCtx.measureText(shortLbl).width;
-      mmCtx.fillRect(px + 4, py - 6, tw + 6, 12);
-      mmCtx.fillStyle = "rgba(203, 213, 225, 0.88)";
-      mmCtx.fillText(shortLbl, px + 7, py + 0.5);
+    }
+    mmCtx.setLineDash([]);
+
+    // 5. Ponte Pietro Bucci spine
+    if (minimapData.bridge.length > 1) {
+      const bridgeW = THREE.MathUtils.clamp(pxPerM * 11.0, 3.0, 12.0);
+      mmCtx.beginPath();
+      tracePoly(minimapData.bridge, false);
+      mmCtx.strokeStyle = "#1c242b";
+      mmCtx.lineWidth = bridgeW + 2;
+      mmCtx.stroke();
+      mmCtx.strokeStyle = "#df8f3c";
+      mmCtx.lineWidth = bridgeW;
+      mmCtx.stroke();
+    }
+
+    // 6. Buildings (UniCal terracotta Cubi + neutral context)
+    for (const bl of minimapData.buildings) {
+      if (!inView(bl)) continue;
+      mmCtx.beginPath();
+      tracePoly(bl.pts, true);
+      if (bl.category === "cubo") {
+        mmCtx.fillStyle = "#c85d47";
+        mmCtx.strokeStyle = "#eda08f";
+        mmCtx.lineWidth = mmExpanded ? 1.1 : 0.7;
+      } else {
+        mmCtx.fillStyle = "#707f92";
+        mmCtx.strokeStyle = "#99a7ba";
+        mmCtx.lineWidth = mmExpanded ? 0.8 : 0.5;
+      }
+      mmCtx.fill();
+      mmCtx.stroke();
     }
   }
 
-  // Render Points of Interest (compact dots, expanded monochrome labeled pins)
+  // 7. Collision-checked labels (POIs + expanded venues & cubo names)
+  const placedLabels = [];
+  const labelHits = (box) => placedLabels.some((q) => !(box.x1 < q.x0 || box.x0 > q.x1 || box.y1 < q.y0 || box.y0 > q.y1));
+
+  // POIs (always crisp dots; collision-checked pills when expanded)
+  mmCtx.font = "600 10px Inter, system-ui, sans-serif";
+  mmCtx.textBaseline = "middle";
+  mmCtx.textAlign = "left";
   for (const poi of manifest?.pois || []) {
-    const [px, py] = worldToMap(poi.pos[0], poi.pos[2], b);
-    if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
+    const px = toX(poi.pos[0]);
+    const py = toY(poi.pos[2]);
+    if (px < -10 || px > rw + 10 || py < -10 || py > rh + 10) continue;
     if (mmExpanded) {
-      mmCtx.font = "600 10px Inter, system-ui, sans-serif";
       const label = poi.label;
-      const tw = mmCtx.measureText(label).width;
-      mmCtx.fillStyle = "rgba(12, 16, 23, 0.88)";
-      mmCtx.strokeStyle = "rgba(255, 255, 255, 0.35)";
-      mmCtx.lineWidth = 1;
-      mmCtx.beginPath();
-      mmCtx.roundRect(px + 6, py - 8, tw + 10, 16, 4);
-      mmCtx.fill();
-      mmCtx.stroke();
-      mmCtx.fillStyle = "#eef2f6";
-      mmCtx.textBaseline = "middle";
-      mmCtx.fillText(label, px + 11, py + 0.5);
+      const twLabel = mmCtx.measureText(label).width;
+      const box = { x0: px + 6, y0: py - 8, x1: px + 16 + twLabel, y1: py + 8 };
+      if (!labelHits(box)) {
+        placedLabels.push(box);
+        mmCtx.fillStyle = "rgba(12, 16, 23, 0.88)";
+        mmCtx.strokeStyle = "rgba(255, 255, 255, 0.32)";
+        mmCtx.lineWidth = 1;
+        mmCtx.beginPath();
+        mmCtx.roundRect(box.x0, box.y0, twLabel + 10, 16, 4);
+        mmCtx.fill();
+        mmCtx.stroke();
+        mmCtx.fillStyle = "#eef2f6";
+        mmCtx.fillText(label, box.x0 + 5, py + 0.5);
+      }
     }
     mmCtx.fillStyle = "#eef2f6";
     mmCtx.strokeStyle = "#0b0f14";
     mmCtx.lineWidth = 1.6;
     mmCtx.beginPath();
-    mmCtx.arc(px, py, mmExpanded ? 4 : 2.6, 0, Math.PI * 2);
+    mmCtx.arc(px, py, mmExpanded ? 3.8 : 2.6, 0, Math.PI * 2);
     mmCtx.fill();
     mmCtx.stroke();
   }
 
+  // Expanded Cubo labels (when zoomed in enough)
+  if (minimapData && mmExpanded && pxPerM > 0.75) {
+    mmCtx.font = "600 9px Inter, system-ui, sans-serif";
+    mmCtx.textAlign = "center";
+    mmCtx.textBaseline = "middle";
+    for (const bl of minimapData.buildings) {
+      if (bl.category !== "cubo") continue;
+      if (!inView(bl)) continue;
+      const cx = toX(bl.cx), cy = toY(bl.cz);
+      const twLabel = mmCtx.measureText(bl.name).width;
+      const box = { x0: cx - twLabel * 0.5 - 3, y0: cy - 6, x1: cx + twLabel * 0.5 + 3, y1: cy + 6 };
+      if (labelHits(box)) continue;
+      placedLabels.push(box);
+      mmCtx.fillStyle = "rgba(18, 12, 10, 0.72)";
+      mmCtx.fillRect(box.x0, box.y0, twLabel + 6, 12);
+      mmCtx.fillStyle = "#fff5f2";
+      mmCtx.fillText(bl.name, cx, cy + 0.5);
+    }
+  }
+
+  // Expanded OSM venue labels (collision-checked)
+  if (mmExpanded && pxPerM > 1.1) {
+    const venueList = minimapData?.venues?.length ? minimapData.venues : (manifest?.venues || []).map((v) => ({ label: v.label, x: v.pos[0], z: v.pos[2] }));
+    mmCtx.font = "500 9px Inter, system-ui, sans-serif";
+    mmCtx.textAlign = "left";
+    mmCtx.textBaseline = "middle";
+    for (const v of venueList) {
+      const px = toX(v.x), py = toY(v.z);
+      if (px < -10 || px > rw + 10 || py < -10 || py > rh + 10) continue;
+      const shortLbl = v.label.length > 22 ? `${v.label.slice(0, 21)}…` : v.label;
+      const twLabel = mmCtx.measureText(shortLbl).width;
+      const box = { x0: px + 5, y0: py - 6, x1: px + 11 + twLabel, y1: py + 6 };
+      if (labelHits(box)) continue;
+      placedLabels.push(box);
+      mmCtx.fillStyle = "rgba(238, 242, 246, 0.85)";
+      mmCtx.beginPath();
+      mmCtx.arc(px, py, 2.2, 0, Math.PI * 2);
+      mmCtx.fill();
+      mmCtx.fillStyle = "rgba(12, 16, 23, 0.78)";
+      mmCtx.fillRect(box.x0, box.y0, twLabel + 6, 12);
+      mmCtx.fillStyle = "rgba(203, 213, 225, 0.90)";
+      mmCtx.fillText(shortLbl, px + 8, py + 0.5);
+    }
+  }
+
+  // 8. Walk target ring
   if (mode === "omino" && ominoState.targetWalk) {
-    const [tx, ty] = worldToMap(ominoState.targetWalk.x, ominoState.targetWalk.z, b);
+    const tx = toX(ominoState.targetWalk.x);
+    const ty = toY(ominoState.targetWalk.z);
     mmCtx.strokeStyle = "#ffd166";
     mmCtx.lineWidth = 2;
     mmCtx.beginPath();
@@ -1767,24 +1992,46 @@ function renderMinimap3D() {
     mmCtx.stroke();
   }
 
-  const p = mode === "car" ? carState.pos : ominoState.pos;
-  const yaw = mode === "car" ? carState.yaw : ominoState.camYaw + Math.PI;
-  const [px, py] = worldToMap(p.x, p.z, b);
-  mmCtx.save();
-  mmCtx.translate(px, py);
-  mmCtx.rotate(-yaw + Math.PI);
-  mmCtx.fillStyle = mode === "car" ? "#4cc9f0" : "#ffd166";
-  mmCtx.strokeStyle = "#0e1319";
-  mmCtx.lineWidth = 2;
+  // 9. Colored FOV view cone + crisp frame-locked player marker
+  const plX = toX(p.x);
+  const plY = toY(p.z);
+  const coneRadius = mmExpanded ? 46 : 32;
+  const halfFov = THREE.MathUtils.degToRad(fovH) * 0.5;
+  const isCar = mode === "car";
+  const accentRgb = isCar ? "76, 201, 240" : "255, 209, 102";
+  const accentHex = isCar ? "#4cc9f0" : "#ffd166";
+
+  const grad = mmCtx.createRadialGradient(plX, plY, 2, plX, plY, coneRadius);
+  grad.addColorStop(0, `rgba(${accentRgb}, 0.40)`);
+  grad.addColorStop(1, `rgba(${accentRgb}, 0.0)`);
+  mmCtx.fillStyle = grad;
   mmCtx.beginPath();
-  mmCtx.moveTo(0, -8);
-  mmCtx.lineTo(6, 6);
-  mmCtx.lineTo(0, 3);
-  mmCtx.lineTo(-6, 6);
+  mmCtx.moveTo(plX, plY);
+  mmCtx.arc(plX, plY, coneRadius, lookAngle - halfFov, lookAngle + halfFov);
+  mmCtx.closePath();
+  mmCtx.fill();
+
+  // Player dot with crisp white halo + directional chevron
+  mmCtx.save();
+  mmCtx.translate(plX, plY);
+  mmCtx.rotate(lookAngle + Math.PI * 0.5);
+  mmCtx.fillStyle = accentHex;
+  mmCtx.strokeStyle = "#0b0f14";
+  mmCtx.lineWidth = 1.8;
+  mmCtx.beginPath();
+  mmCtx.moveTo(0, -8.5);
+  mmCtx.lineTo(5.8, 5.5);
+  mmCtx.lineTo(0, 2.8);
+  mmCtx.lineTo(-5.8, 5.5);
   mmCtx.closePath();
   mmCtx.fill();
   mmCtx.stroke();
   mmCtx.restore();
+
+  mmCtx.fillStyle = "#ffffff";
+  mmCtx.beginPath();
+  mmCtx.arc(plX, plY, 2.1, 0, Math.PI * 2);
+  mmCtx.fill();
 }
 
 const ZONE_LABELS = {
@@ -1874,7 +2121,7 @@ async function addSurvey(zoneGroups) {
   if (!annotations) return;
   if (!previewId && !annotations.surfaces?.length && !Object.values(annotations.buildings || {}).some(
     b => Object.values(b.views || {}).some(v=>v.registration?.status==="checked"))) return;
-  const map = await (await fetch("./survey/campus_map.json")).json();
+  const map = campusMapRaw || await (await fetch("./survey/campus_map.json")).json();
   const floor = walkableMeshes.filter(o=>/GroundLayers|Terrain/.test(o.name+" "+o.parent.name));
   const ray = new THREE.Raycaster();
   ray.firstHitOnly=true;
@@ -1921,9 +2168,14 @@ async function init() {
   const dracoLoader = new DRACOLoader();
   try {
     await progress.next();
-    const res = await fetch("./models/manifest.json");
+    const [res, cm] = await Promise.all([
+      fetch("./models/manifest.json"),
+      fetch("./survey/campus_map.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
     if (!res.ok) throw new Error("Manifest HTTP " + res.status);
     manifest = await res.json();
+    campusMapRaw = cm;
+    if (cm) minimapData = prepareMinimapData(cm);
     statTris.textContent = manifest.totals.triangles.toLocaleString("it-IT");
     await progress.next();
     const data = await new THREE.FileLoader().setResponseType("arraybuffer")
@@ -1938,6 +2190,7 @@ async function init() {
     scene.add(root);
 
     const zoneGroups = new Map();
+    const groundMatCache = new Map();
     walkableMeshes = [];
     terrainMeshes = [];
     root.traverse((obj) => {
@@ -1945,11 +2198,28 @@ async function init() {
       const parentName = obj.parent && obj.parent !== root ? obj.parent.name : obj.name;
       if (parentName.startsWith("Proto_Tree_") || obj.name.startsWith("Proto_Tree_")) return;
       const isTerrain = parentName.includes("Terrain");
-      const isGround = isTerrain || parentName.includes("GroundLayers") || parentName.includes("CubiFloors");
+      const isGroundLayer = parentName.includes("GroundLayers") || obj.name.includes("GroundLayers");
+      const isGround = isTerrain || isGroundLayer || parentName.includes("CubiFloors");
       const isBridge = parentName.includes("Ponte_Pietro_Bucci") || parentName.includes("Ponte_Bucci_Coperto");
       const isSouth = parentName.includes("UniCal_SouthEntrance");
       obj.castShadow = !isGround;
       obj.receiveShadow = true;
+      if (isGroundLayer && obj.material) {
+        const key = obj.material.uuid;
+        if (!groundMatCache.has(key)) {
+          const mat = obj.material.clone();
+          mat.polygonOffset = true;
+          if (mat.name === "Mat_MarkingWhite") {
+            mat.polygonOffsetFactor = -3;
+            mat.polygonOffsetUnits = -3;
+          } else {
+            mat.polygonOffsetFactor = -1.5;
+            mat.polygonOffsetUnits = -1.5;
+          }
+          groundMatCache.set(key, mat);
+        }
+        obj.material = groundMatCache.get(key);
+      }
       if (isTerrain) terrainMeshes.push(obj);
       // Each GLB primitive has a single material. Railings, lamps and shelter
       // frames must never act as floors or head-height ceilings.
@@ -2395,7 +2665,12 @@ function updateOrbit(dt) {
     }
   }
   const dist = camera.position.distanceTo(orbit.target);
-  const boost = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 2.5 : 1.0;
+  const nextNear = THREE.MathUtils.clamp(dist * 0.006, 0.15, 18.0);
+  if (Math.abs(camera.near - nextNear) > 0.04) {
+    camera.near = nextNear;
+    camera.updateProjectionMatrix();
+  }
+  const boost = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 2.6 : 1.0;
   const speed = Math.max(4, dist * 0.55) * boost;
   tmpFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
   tmpFwd.y = 0;
@@ -2406,8 +2681,8 @@ function updateOrbit(dt) {
   if (keys.has("KeyS") || keys.has("ArrowDown")) moveDir.sub(tmpFwd);
   if (keys.has("KeyD") || keys.has("ArrowRight")) moveDir.add(tmpRight);
   if (keys.has("KeyA") || keys.has("ArrowLeft")) moveDir.sub(tmpRight);
-  if (keys.has("KeyE")) moveDir.y += 0.85;
-  if (keys.has("KeyQ")) moveDir.y -= 0.85;
+  if (keys.has("Space") || keys.has("KeyE")) moveDir.y += 0.9;
+  if (keys.has("KeyC") || keys.has("KeyQ")) moveDir.y -= 0.9;
   if (moveDir.lengthSq() > 0.001) {
     orbitGlideTarget = null;
     orbitGlideCam = null;
@@ -2433,7 +2708,7 @@ function animate() {
   else updateOrbit(dt);
 
   renderer.render(scene, camera);
-  renderMinimap3D();
+  renderMinimap2D();
 
   frameCount++;
   fpsAcc += elapsed;

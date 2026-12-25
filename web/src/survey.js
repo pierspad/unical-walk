@@ -1,12 +1,25 @@
 import "./survey.css";
-import {projectView,rectify,sides,suggestedSide,surfaceColors,toWorld} from "./registration.js";
+import {projectView,rectify,sides,suggestedSide,surfaceColors,toWorld,unrectify} from "./registration.js";
 
 const params = new URLSearchParams(window.location.search);
 const customApi = params.get("api") || "";
 const isLocalHost = ["127.0.0.1", "localhost"].includes(window.location.hostname);
 
 import {COMPASS, computePose, plan} from "./orbits.js";
-import {asUrl, captureTab, localImage, review} from "./screenshots.js";
+import {
+  EARTH_TAB_NAME,
+  asUrl,
+  captureTab,
+  hasActiveCaptureSession,
+  localImage,
+  onCaptureStateChange,
+  openEarthTab,
+  review,
+  stopCaptureSession,
+} from "./screenshots.js";
+
+const COPY_ICON = `<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const CHECK_ICON = `<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>`;
 
 const EXT_ICON = `<svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>`;
 
@@ -17,7 +30,7 @@ const state = {
   annotations: { version: "2.0.0", buildings: {}, shapes: [], map_markers: [] },
   localViews: {},
   mode: "buildings", // 'buildings' | 'area'
-  layers: { trees: true, roads: true, footways: true, venues: true, benches: true },
+  layers: { lidar: false, trees: true, roads: true, footways: true, venues: true, benches: true },
   selectedId: null,
   hoveredId: null,
   view: { cx: 16.226, cy: 39.3612, scale: 62000 },
@@ -67,8 +80,6 @@ const els = {
   drawer: document.querySelector("#building-drawer"),
   drawerClose: document.querySelector("#drawer-close"),
   drawerFooter: document.querySelector("#drawer-footer"),
-  btnAutoAcquire: document.querySelector("#btn-auto-acquire"),
-  acquireLabel: document.querySelector("#acquire-label"),
   bName: document.querySelector("#b-name"),
   bDept: document.querySelector("#b-dept"),
   bCoords: document.querySelector("#b-coords"),
@@ -80,6 +91,10 @@ const els = {
   bLevels: document.querySelector("#b-levels"),
   bLevelsVerified: document.querySelector("#b-levels-verified"),
   bLevelsBadge: document.querySelector("#b-levels-badge"),
+  bArchetype: document.querySelector("#b-archetype"),
+  bHeightOverride: document.querySelector("#b-height-override"),
+  bIgnoreLidar: document.querySelector("#b-ignore-lidar"),
+  bLidarBadge: document.querySelector("#b-lidar-badge"),
   bNote: document.querySelector("#b-note"),
   btnCleanup: document.querySelector("#btn-cleanup-media"),
   tracerView: document.querySelector("#tracer-view"),
@@ -129,7 +144,7 @@ function viewPhotoRel(id, dir) {
 function viewState(id, dir) {
   const v = state.annotations.buildings?.[id]?.views?.[dir];
   const hasPhoto = Boolean(viewPhotoRel(id, dir));
-  const linesN = (v?.lines?.length || 0) + (v?.doors?.length || 0);
+  const linesN = (v?.lines?.length || 0) + (v?.doors?.length || 0) + (v?.windows?.length || 0);
   if (linesN > 0) return { cls: "traced", linesN, hasPhoto };
   if (hasPhoto) return { cls: "has-photo", linesN: 0, hasPhoto };
   return { cls: "", linesN: 0, hasPhoto: false };
@@ -263,7 +278,6 @@ async function init() {
   els.modeDot.className = `status-pill ${state.localMode ? "local" : "static"}`;
   els.modeText.textContent = state.localMode ? "Locale" : "Online";
   els.btnSave.classList.toggle("hidden", !state.localMode);
-  els.btnAutoAcquire.classList.toggle("hidden", !state.localMode);
   els.btnTriage?.classList.toggle("hidden", !state.localMode);
   els.fetchLabel.textContent = state.localMode ? "Scarica Dati Open" : "Scarica region.json";
   if (state.localMode) refreshTriageBadge();
@@ -472,11 +486,21 @@ document.addEventListener("click", (e) => {
 });
 
 // --- Layer toggles ---
+function syncLegendPill() {
+  const el = document.querySelector("#legend-pill");
+  if (!el) return;
+  if (state.layers.lidar) {
+    el.innerHTML = `<span><i class="swatch lidar-high"></i>Alta</span><span><i class="swatch lidar-step"></i>Multi</span><span><i class="swatch lidar-low"></i>Incerta</span><span><i class="swatch lidar-fix"></i>Corretto</span>`;
+  } else {
+    el.innerHTML = `<span><i class="swatch osm"></i>OSM</span><span><i class="swatch partial"></i>Foto</span><span><i class="swatch done"></i>Tracciato</span>`;
+  }
+}
 document.querySelectorAll(".layer-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const k = btn.dataset.layer;
     state.layers[k] = !state.layers[k];
     btn.classList.toggle("active", state.layers[k]);
+    if (k === "lidar") syncLegendPill();
     drawMap();
   });
 });
@@ -710,7 +734,24 @@ function drawMap() {
     });
     ctx.closePath();
 
-    if (st === "complete") {
+    const rec = state.annotations.buildings?.[b.id];
+    const hasOverride = Boolean(rec?.ignore_lidar || rec?.height_override_m != null);
+    const lq = b.lidar?.quality || "low";
+    if (state.layers.lidar) {
+      if (hasOverride) {
+        ctx.fillStyle = isHov ? "rgba(56,189,248,0.52)" : "rgba(56,189,248,0.34)";
+        ctx.strokeStyle = isSel ? "#ffffff" : "rgba(56,189,248,0.92)";
+      } else if (lq === "high") {
+        ctx.fillStyle = isHov ? "rgba(52,195,143,0.48)" : "rgba(52,195,143,0.32)";
+        ctx.strokeStyle = isSel ? "#ffffff" : "rgba(52,195,143,0.82)";
+      } else if (lq === "stepped") {
+        ctx.fillStyle = isHov ? "rgba(230,169,60,0.48)" : "rgba(230,169,60,0.30)";
+        ctx.strokeStyle = isSel ? "#ffffff" : "rgba(230,169,60,0.82)";
+      } else {
+        ctx.fillStyle = isHov ? "rgba(226,85,99,0.50)" : "rgba(226,85,99,0.30)";
+        ctx.strokeStyle = isSel ? "#ffffff" : "rgba(226,85,99,0.85)";
+      }
+    } else if (st === "complete") {
       ctx.fillStyle = isHov ? "rgba(52,195,143,0.44)" : "rgba(52,195,143,0.30)";
       ctx.strokeStyle = isSel ? "#ffffff" : "rgba(52,195,143,0.80)";
     } else if (st === "partial") {
@@ -832,35 +873,119 @@ function openDrawer(b) {
       copyText(shareUrl.toString(), `Link di ${b.name} copiato`);
     };
   }
-  const info = [`${b.lat.toFixed(5)}, ${b.lon.toFixed(5)}`, `${Math.round(b.area_m2)} m²`];
-  if (b.extra_osm) {
-    info.push("Sagoma OSM senza volume standard");
-  } else {
-    info.push(`Terreno ≈ ${b.ground_asl_m} m s.l.m.`);
-    const hLabel = b.height_source === "lidar_mase"
-      ? `Altezza ${b.height_m} m (LiDAR 1m)`
-      : b.height_source === "lidar_mase_stepped"
-        ? `Altezza ${b.height_m} m (LiDAR 1m · multilivello)`
-        : b.height_source === "osm"
-          ? `Altezza ${b.height_m} m (OSM)`
-          : b.height_source === "survey"
-            ? `Altezza ${b.height_m} m (piani verificati)`
-            : `Altezza modello ≈ ${b.height_m} m`;
-    info.push(hLabel);
+  const metrics = [
+    {
+      label: "Coordinate",
+      value: `${b.lat.toFixed(6)}, ${b.lon.toFixed(6)}`,
+      copy: `${b.lat.toFixed(6)}, ${b.lon.toFixed(6)}`,
+      wide: true,
+    },
+  ];
+  if (b.area_m2 != null) {
+    const areaTxt = `${Math.round(b.area_m2)} m²`;
+    metrics.push({ label: "Superficie", value: areaTxt, copy: areaTxt });
   }
-  if (b.lidar) {
-    if (b.lidar.quality === "high" || b.lidar.quality === "stepped") {
-      info.push(`LiDAR MASE 1m: suolo ${b.lidar.dtm_m} m · tetto ${b.lidar.dsm_m} m (Δ ${b.lidar.height_m} m)`);
-    } else if (b.lidar.dtm_m != null) {
-      info.push(`LiDAR MASE 1m: suolo ${b.lidar.dtm_m} m (post-rilievo o tetto irregolare)`);
+  if (!b.extra_osm) {
+    const dtmVal = b.lidar?.dtm_m ?? b.ground_asl_m;
+    if (dtmVal != null) {
+      const src = b.lidar?.dtm_m != null ? "LiDAR" : "DEM";
+      metrics.push({
+        label: "Suolo",
+        tag: src,
+        value: `${dtmVal} m s.l.m.`,
+        copy: `${dtmVal}`,
+      });
     }
+    if (b.height_m != null) {
+      const hTag = b.height_source === "lidar_mase" || b.height_source === "lidar_mase_stepped"
+        ? "LiDAR"
+        : b.height_source === "osm"
+          ? "OSM"
+          : b.height_source === "survey"
+            ? "Verificata"
+            : "Stimata";
+      metrics.push({
+        label: "Altezza",
+        tag: hTag,
+        value: `${b.height_m} m`,
+        copy: `${b.height_m}`,
+      });
+    }
+    const roofVal = b.lidar?.dsm_m != null
+      ? b.lidar.dsm_m
+      : (b.ground_asl_m != null && b.height_m != null ? Number((b.ground_asl_m + b.height_m).toFixed(1)) : null);
+    if (roofVal != null) {
+      const tag = b.lidar?.height_m != null ? `Δ ${b.lidar.height_m} m` : "";
+      metrics.push({
+        label: "Tetto",
+        tag,
+        value: `${roofVal} m s.l.m.`,
+        copy: `${roofVal}`,
+        wide: true,
+      });
+    }
+  } else {
+    metrics.push({ label: "Sagoma", value: "OSM senza volume", copy: b.id });
   }
-  if (b.osm_levels) info.push(`Piani OSM ${b.osm_levels}`);
-  if (b.osm_height) info.push(`Altezza OSM ${b.osm_height}`);
-  els.bCoords.textContent = info.join(" · ");
+  if (b.osm_levels) metrics.push({ label: "Piani OSM", value: String(b.osm_levels), copy: String(b.osm_levels) });
+  if (b.osm_height) metrics.push({ label: "Altezza OSM", value: String(b.osm_height), copy: String(b.osm_height) });
+
+  els.bCoords.innerHTML = metrics
+    .map(
+      (m) => `
+      <button type="button" class="metric-chip${m.wide ? " span-2" : ""}" data-copy="${String(m.copy).replace(/"/g, "&quot;")}" data-label="${m.label}" title="Clicca per copiare ${m.label}">
+        <span class="metric-top">
+          <span class="metric-label">${m.label}${m.tag ? ` <em>${m.tag}</em>` : ""}</span>
+          <span class="metric-ico">${COPY_ICON}</span>
+        </span>
+        <span class="metric-val">${m.value}</span>
+      </button>
+    `
+    )
+    .join("");
+  els.bCoords.querySelectorAll(".metric-chip").forEach((chip) => {
+    chip.addEventListener("click", async () => {
+      const val = chip.dataset.copy;
+      const label = chip.dataset.label;
+      await copyText(val, `${label} copiato: ${val}`);
+      chip.classList.add("copied");
+      const ico = chip.querySelector(".metric-ico");
+      if (ico) ico.innerHTML = CHECK_ICON;
+      clearTimeout(chip._t);
+      chip._t = setTimeout(() => {
+        chip.classList.remove("copied");
+        if (ico) ico.innerHTML = COPY_ICON;
+      }, 1200);
+    });
+  });
+
   els.bLevels.value = rec.levels ?? "";
   els.bLevels.placeholder = b.levels ? `${b.levels} nel modello · da verificare` : "Da rilevare";
   syncLevelsBadge(rec);
+  if (els.bArchetype) els.bArchetype.value = rec.archetype || "";
+  if (els.bHeightOverride) {
+    els.bHeightOverride.value = rec.height_override_m ?? "";
+    els.bHeightOverride.placeholder = b.height_m != null ? `${b.height_m}` : "Auto";
+  }
+  if (els.bIgnoreLidar) els.bIgnoreLidar.checked = Boolean(rec.ignore_lidar);
+  if (els.bLidarBadge) {
+    const q = b.lidar?.quality;
+    if (rec.ignore_lidar || rec.height_override_m != null) {
+      els.bLidarBadge.textContent = "Corretto";
+      els.bLidarBadge.className = "status-tag fix";
+    } else if (q === "high") {
+      els.bLidarBadge.textContent = "LiDAR alta";
+      els.bLidarBadge.className = "status-tag verified";
+    } else if (q === "stepped") {
+      els.bLidarBadge.textContent = "LiDAR multi";
+      els.bLidarBadge.className = "status-tag";
+    } else if (q === "low") {
+      els.bLidarBadge.textContent = "LiDAR incerta";
+      els.bLidarBadge.className = "status-tag low";
+    } else {
+      els.bLidarBadge.className = "status-tag hidden";
+    }
+  }
   els.bNote.value = rec.notes || "";
 
   els.compassGrid.innerHTML = COMPASS.map((c) => {
@@ -874,7 +999,7 @@ function openDrawer(b) {
         </div>
         <div class="angle-bot">
           <span>${vs.linesN > 0 ? `${vs.linesN}` : `${pose.heading_deg}°`}</span>
-          <a class="angle-ext" href="${pose.earth_url}" target="_blank" rel="noopener" title="Apri ${c.dir} in Google Earth" data-ext="1">${EXT_ICON}</a>
+          <a class="angle-ext" href="${pose.earth_url}" target="${EARTH_TAB_NAME}" title="Apri ${c.dir} in Google Earth" data-ext="1">${EXT_ICON}</a>
         </div>
       </div>
     `;
@@ -920,6 +1045,27 @@ els.bLevelsVerified?.addEventListener("change", () => {
   syncLevelsBadge(rec);
   persistLocal();
   updateCoveragePill();
+  drawMap();
+});
+els.bArchetype?.addEventListener("change", () => {
+  if (!state.selectedId) return;
+  const rec = ensureBuildingRecord(state.selectedId);
+  rec.archetype = els.bArchetype.value || null;
+  persistLocal();
+});
+els.bHeightOverride?.addEventListener("input", () => {
+  if (!state.selectedId) return;
+  const rec = ensureBuildingRecord(state.selectedId);
+  const v = parseFloat(els.bHeightOverride.value);
+  rec.height_override_m = els.bHeightOverride.value === "" || !Number.isFinite(v) ? null : v;
+  persistLocal();
+  drawMap();
+});
+els.bIgnoreLidar?.addEventListener("change", () => {
+  if (!state.selectedId) return;
+  const rec = ensureBuildingRecord(state.selectedId);
+  rec.ignore_lidar = Boolean(els.bIgnoreLidar.checked);
+  persistLocal();
   drawMap();
 });
 els.bNote.addEventListener("input", () => {
@@ -1018,12 +1164,12 @@ function copyCursorCoordsJson() {
 }
 els.cursorCoords?.addEventListener("click", copyCursorCoordsJson);
 
-document.querySelector("#start-earth").onclick = () => {
+document.querySelector("#open-tracer-btn").onclick = () => {
   const b = getBuilding(state.selectedId);
-  const next = COMPASS.find(c => !viewPhotoRel(b.id, c.dir) && !viewState(b.id,c.dir).linesN) || COMPASS[0];
+  if (!b) return;
+  const next = COMPASS.find(c => !viewPhotoRel(b.id, c.dir) && !viewState(b.id, c.dir).linesN) || COMPASS[0];
   const pose = computePose(b, next.dir, next.heading);
   openTracer(b, pose);
-  window.open(pose.earth_url, "_blank", "noopener");
 };
 document.querySelector("#export-plan").onclick = () => {
   const a = document.createElement("a");
@@ -1032,46 +1178,6 @@ document.querySelector("#export-plan").onclick = () => {
   a.click();
   URL.revokeObjectURL(a.href);
 };
-
-els.btnAutoAcquire.addEventListener("click", async () => {
-  if (!state.localMode || !state.selectedId) return;
-  const b = getBuilding(state.selectedId);
-  if (!b) return;
-  els.btnAutoAcquire.disabled = true;
-  els.acquireLabel.textContent = "Ricerca viste...";
-  try {
-    const r = await fetch(`${state.apiBase}/api/auto-acquire-views`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ building_id: b.id, lat: b.lat, lon: b.lon, radius_m: b.radius_m || 20 }),
-    });
-    const res = await r.json();
-    if (!r.ok || !res.ok) throw new Error(res.error || "Errore");
-    const rec = ensureBuildingRecord(b.id);
-    let count = 0;
-    for (const [d, info] of Object.entries(res.matched || {})) {
-      const existing = rec.views[d] || {};
-      if (viewPhotoRel(b.id,d) || viewState(b.id,d).linesN) continue;
-      count++;
-      rec.views[d] = {
-        ...existing,
-        photo: info.path,
-        source: info.source,
-        pose: { ...(existing.pose || {}), cam_lat: info.lat, cam_lon: info.lon, compass_angle: info.compass_angle, dist_m: info.dist_m },
-        lines: existing.lines || [],
-        doors: existing.doors || [],
-      };
-    }
-    if (count && !await saveToRepo(true)) return;
-    toast(count ? `Aggiunte ${count} foto stradali Mapillary` : "Nessuna nuova foto stradale disponibile");
-    if (state.selectedId === b.id && !state.tracerOpen) openDrawer(b);
-  } catch (err) {
-    toast(String(err.message || err));
-  } finally {
-    els.btnAutoAcquire.disabled = false;
-    els.acquireLabel.textContent = "Cerca foto stradali Mapillary";
-  }
-});
 
 const removeButton = document.querySelector("#remove-view");
 async function removePhotos(dir) {
@@ -1179,8 +1285,17 @@ window.addEventListener("pointermove", (e) => {
     }
     if (hit || road) {
       const st = hit && buildingStatus(hit.id);
-      els.hoverTip.textContent = hit ? `${hit.name} · ${st.tracedCount}/8` :
-        `${road.name || road.id} · ${road.width} m (${road.width_source==="osm"?"OSM":"stima"}) · ${road.surface || "fondo ignoto"}`;
+      if (hit && state.layers.lidar) {
+        const rec = state.annotations.buildings?.[hit.id];
+        const lq = rec?.ignore_lidar || rec?.height_override_m != null
+          ? "corretto manualmente"
+          : hit.lidar?.quality === "high" ? "alta" : hit.lidar?.quality === "stepped" ? "multilivello" : "incerta";
+        const dStr = hit.lidar?.height_m != null ? ` · Δ ${hit.lidar.height_m} m` : "";
+        els.hoverTip.textContent = `${hit.name} · ${hit.height_m ?? "?"} m · LiDAR ${lq}${dStr}`;
+      } else {
+        els.hoverTip.textContent = hit ? `${hit.name} · ${st.tracedCount}/8` :
+          `${road.name || road.id} · ${road.width} m (${road.width_source==="osm"?"OSM":"stima"}) · ${road.surface || "fondo ignoto"}`;
+      }
       els.hoverTip.style.left = `${e.clientX + 12}px`;
       els.hoverTip.style.top = `${e.clientY + 12}px`;
       els.hoverTip.classList.remove("hidden");
@@ -1356,7 +1471,9 @@ function alignmentStatus() {
   const result = v && projectView(b,v);
   byId("alignment").textContent = corners ?
     "Clic " + (corners.length+1) + "/4 · " + ["base sinistra","base destra","alto destra","alto sinistra"][corners.length] :
-    result ? result.features.length+" elementi 3D · "+result.rejected+" esclusi" : "Solo 2D · altezza stimata";
+    !result ? "Passo 1: clicca «Allinea 4 angoli»" :
+    !result.features.length ? "Muro allineato · Passo 2: traccia elementi" :
+    result.features.length + " elementi 3D pronti" + (result.rejected ? " · " + result.rejected + " fuori muro" : "");
   checkWall.disabled = !result?.features.length || !!corners || !!result.rejected;
   checkWall.checked = v?.registration?.status === "checked";
   byId("register").textContent = corners ? "Annulla" : "Allinea 4 angoli";
@@ -1439,27 +1556,49 @@ function changedTrace(v) {
 }
 
 function drawSurfaces(ctx,rw,rh) {
-  for (const patch of [...(state.annotations.surfaces || []),{points:groundPoints,kind:byId("material").value}]) {
+  for (const patch of [...(state.annotations.surfaces || []),{points:groundPoints,kind:byId("material").value,label:byId("surface-label")?.value || ""}]) {
     const color=surfaceColors[patch.kind];
     if (!color || !patch.points.length) continue;
     ctx.beginPath();
-    for (const p of patch.points) ctx.lineTo(...llToPx(...p,rw,rh));
+    let sx = 0, sy = 0;
+    for (const p of patch.points) {
+      const [px, py] = llToPx(...p, rw, rh);
+      ctx.lineTo(px, py);
+      sx += px; sy += py;
+    }
     ctx.closePath();
     ctx.fillStyle=color+"99";
     ctx.fill();
     ctx.lineWidth=2;
     ctx.strokeStyle=patch.status==="checked"?"#4be4bd":"#ffc06c";
     ctx.stroke();
+    if (patch.label && patch.points.length >= 3 && state.view.scale > 55000) {
+      const cx = sx / patch.points.length, cy = sy / patch.points.length;
+      ctx.font = "600 10px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const tag = patch.height_m > 0 ? `${patch.label} (${patch.height_m} m)` : patch.label;
+      const tw = ctx.measureText(tag).width;
+      ctx.fillStyle = "rgba(11, 15, 20, 0.80)";
+      ctx.fillRect(cx - tw * 0.5 - 4, cy - 7, tw + 8, 14);
+      ctx.fillStyle = "#eef2f6";
+      ctx.fillText(tag, cx, cy + 0.5);
+    }
   }
   ctx.fillStyle="#fff";
   for (const p of groundPoints) {
     const [x,y]=llToPx(...p,rw,rh);
     ctx.fillRect(x-3,y-3,6,6);
   }
-  byId("point-count").textContent=groundPoints.length+" vertici · "+(state.annotations.surfaces?.length||0)+" superfici";
+  byId("point-count").textContent=groundPoints.length+" vertici · "+(state.annotations.surfaces?.length||0)+" forme";
 }
 byId("undo-point").onclick=()=>{groundPoints.pop(); drawMap();};
-byId("material").onchange=drawMap;
+const defaultSurfaceHeight = { sidewalk: 0.15, asphalt: 0, parking: 0, paving: 0, grass: 0, walkway: 3.0, structure: 3.0 };
+byId("material").onchange=()=>{
+  const hEl = byId("surface-height");
+  if (hEl) hEl.value = String(defaultSurfaceHeight[byId("material").value] ?? 0);
+  drawMap();
+};
 byId("finish-ground").onclick=()=>{
   if (groundPoints.length<3) return toast("Indica almeno tre vertici");
   const ring=groundPoints.map(p=>toWorld(p,state.mapData.origin));
@@ -1475,9 +1614,18 @@ byId("finish-ground").onclick=()=>{
     }
   }
   if (Math.abs(area)<.5 || Math.abs(area)>80000) return toast("Area non valida. Disegna zone da 0,25 a 40.000 m²");
-  (state.annotations.surfaces??=[]).push({kind:byId("material").value,points:groundPoints.splice(0),
-    status:byId("checked-ground").checked?"checked":"draft",source:"manual"});
+  const label = byId("surface-label")?.value.trim() || "";
+  const heightM = Math.max(0, Math.min(40, parseFloat(byId("surface-height")?.value) || 0));
+  (state.annotations.surfaces??=[]).push({
+    kind:byId("material").value,
+    label: label || undefined,
+    height_m: heightM || 0,
+    points:groundPoints.splice(0),
+    status:byId("checked-ground").checked?"checked":"draft",
+    source:"manual"
+  });
   byId("checked-ground").checked=false;
+  if (byId("surface-label")) byId("surface-label").value = "";
   persistLocal(); drawMap();
 };
 byId("delete-ground").onclick=()=>{
@@ -1499,6 +1647,71 @@ for (const button of document.querySelectorAll(".open-model")) button.onclick=()
   window.open(target,"_blank","noopener");
 };
 
+const galleryEl = document.querySelector("#tracer-gallery");
+const galleryBtn = document.querySelector("#tracer-gallery-btn");
+const galleryLabel = document.querySelector("#tracer-gallery-label");
+let galleryOpen = false;
+
+function updateGalleryLabel(b) {
+  if (!galleryLabel || !b) return;
+  const n = COMPASS.filter((c) => viewPhotoRel(b.id, c.dir)).length;
+  galleryLabel.textContent = `Galleria (${n}/8)`;
+}
+
+async function renderGallery(b) {
+  if (!galleryEl || !b) return;
+  updateGalleryLabel(b);
+  galleryEl.innerHTML = COMPASS.map((c) => {
+    const vs = viewState(b.id, c.dir);
+    const badgeCls = vs.linesN > 0 ? "done" : vs.hasPhoto ? "photo" : "";
+    const badgeTxt = vs.linesN > 0 ? `${vs.linesN} el.` : vs.hasPhoto ? "Pronta" : "Vuota";
+    return `
+      <button type="button" class="gallery-card${c.dir === state.tracerDir ? " active" : ""}" data-gdir="${c.dir}">
+        <div class="gallery-thumb" data-gthumb="${c.dir}">${vs.hasPhoto ? "Caricamento…" : "Da acquisire"}</div>
+        <div class="gallery-meta">
+          <strong>${c.dir} · ${c.heading}°</strong>
+          <span class="gallery-badge ${badgeCls}">${badgeTxt}</span>
+        </div>
+      </button>
+    `;
+  }).join("");
+  galleryEl.querySelectorAll("[data-gdir]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const dir = btn.dataset.gdir;
+      const meta = COMPASS.find((c) => c.dir === dir);
+      setGalleryOpen(false);
+      openTracer(b, computePose(b, dir, meta.heading));
+    });
+  });
+  for (const c of COMPASS) {
+    const rel = viewPhotoRel(b.id, c.dir);
+    if (!rel) continue;
+    const holder = galleryEl.querySelector(`[data-gthumb="${c.dir}"]`);
+    if (!holder) continue;
+    try {
+      const src = rel.startsWith("local:") ? await asUrl(await localImage(rel)) : `${state.apiBase}/api/photo/${encodeURIComponent(rel)}`;
+      if (!galleryOpen || state.selectedId !== b.id) return;
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = `${b.name} ${c.dir}`;
+      holder.replaceChildren(img);
+    } catch {
+      holder.textContent = "Errore foto";
+    }
+  }
+}
+
+function setGalleryOpen(next) {
+  galleryOpen = Boolean(next);
+  galleryEl?.classList.toggle("hidden", !galleryOpen);
+  galleryBtn?.classList.toggle("active", galleryOpen);
+  if (galleryOpen) {
+    const b = getBuilding(state.selectedId);
+    if (b) renderGallery(b);
+  }
+}
+galleryBtn?.addEventListener("click", () => setGalleryOpen(!galleryOpen));
+
 function openTracer(b, pose) {
   state.tracerOpen = true;
   state.tracerDir = pose.dir;
@@ -1512,12 +1725,14 @@ function openTracer(b, pose) {
 
   resetAlignment(b,pose);
   els.tracerTitle.textContent = `${b.name}`;
+  els.tracerTitle.title = `${pose.dir} · H ${pose.heading_deg}° · T ${pose.tilt_deg}° · ${pose.dist_m}m`;
   els.tracerPose.textContent = `${pose.dir} · H ${pose.heading_deg}° · T ${pose.tilt_deg}° · ${pose.dist_m}m`;
   els.tracerEarth.href = pose.earth_url;
   els.tracerEmptyEarth.href = pose.earth_url;
   els.tracerEmpty.classList.remove("hidden");
   els.tracerView.classList.remove("hidden");
   renderDirBar(b);
+  updateGalleryLabel(b);
 
   const rel = viewPhotoRel(b.id, pose.dir);
   removeButton.classList.toggle("hidden", !rel);
@@ -1529,6 +1744,8 @@ function openTracer(b, pose) {
 }
 
 function closeTracer() {
+  batchCancel = true;
+  setGalleryOpen(false);
   state.tracerOpen = false;
   state.lineStart = null;
   state.doorStart = null;
@@ -1559,43 +1776,151 @@ async function loadTracerImg(id, dir, rel) {
 }
 
 let acquiring = false;
-async function ingestTracerImage(file, source = "file") {
+let batchRunning = false;
+let batchCancel = false;
+const captureStatusEl = document.querySelector("#capture-status");
+const disconnectCaptureBtn = document.querySelector("#disconnect-capture");
+const captureTabLabel = document.querySelector("#capture-tab-label");
+const captureTabBtn = document.querySelector("#capture-tab");
+const captureAllBtn = document.querySelector("#capture-all");
+const captureAllLabel = document.querySelector("#capture-all-label");
+const tracerEmptyCaptureBtn = document.querySelector("#tracer-empty-capture");
+const tracerEmptyCaptureAllBtn = document.querySelector("#tracer-empty-capture-all");
+
+onCaptureStateChange((active) => {
+  captureStatusEl?.classList.toggle("hidden", !active);
+  if (!active && batchRunning) batchCancel = true;
+});
+disconnectCaptureBtn?.addEventListener("click", () => {
+  batchCancel = true;
+  stopCaptureSession();
+  toast("Condivisione scheda terminata");
+});
+
+async function saveCapturedBlob(id, dir, pose, file, source) {
+  const url = await asUrl(file);
+  let path = `local:${id}_${dir}`;
+  if (state.localMode) {
+    const r = await fetch(`${state.apiBase}/api/upload-building-view`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ building_id: id, dir, ...pose, data_url: url }),
+    });
+    if (!r.ok) throw Error("Caricamento non riuscito");
+    path = (await r.json()).path;
+    (state.localViews[id] ??= {})[dir] = path;
+  } else {
+    await localImage(path, "put", file);
+  }
+  ensureBuildingRecord(id).views[dir] = { photo: path, source, pose, lines: [], doors: [], windows: [] };
+  persistLocal();
+}
+
+async function runBatchCapture() {
+  if (batchRunning) {
+    batchCancel = true;
+    return;
+  }
   if (acquiring || !state.tracerOpen) return;
+  const b = getBuilding(state.selectedId);
+  if (!b) return;
+  const missing = COMPASS.filter((c) => !viewPhotoRel(b.id, c.dir));
+  const targets = missing.length ? missing : (confirm("Tutte le 8 viste esistono già. Riacquisirle tutte? Le linee e porte verranno azzerate.") ? COMPASS : []);
+  if (!targets.length) return;
+
+  batchRunning = true;
+  batchCancel = false;
+  setGalleryOpen(false);
+  const delayMs = byId("delay").checked ? 7000 : 0;
+  let captured = 0;
+
+  try {
+    if (!hasActiveCaptureSession()) {
+      toast("Seleziona la scheda «Google Earth» (permesso richiesto una sola volta)", 4000);
+    }
+    for (let i = 0; i < targets.length; i++) {
+      if (batchCancel || !state.tracerOpen || state.selectedId !== b.id) break;
+      const c = targets[i];
+      const pose = computePose(b, c.dir, c.heading);
+      openTracer(b, pose);
+      if (captureAllLabel) captureAllLabel.textContent = `Stop (${i + 1}/${targets.length} · ${c.dir})`;
+      const blob = await captureTab({
+        url: pose.earth_url,
+        delayMs,
+        onCountdown: (s) => {
+          if (captureAllLabel) captureAllLabel.textContent = `Stop (${i + 1}/${targets.length} · ${c.dir} · ${s} s)`;
+        },
+      });
+      if (batchCancel || !state.tracerOpen || state.selectedId !== b.id) break;
+      if (!blob?.type.startsWith("image/")) continue;
+      await saveCapturedBlob(b.id, c.dir, pose, blob, "tab");
+      captured++;
+      renderDirBar(b);
+      updateGalleryLabel(b);
+    }
+    if (state.localMode && captured) await saveToRepo(true);
+    if (state.tracerOpen && state.selectedId === b.id && captured) {
+      toast(`Acquisite ${captured}/${targets.length} viste · scegli dalla Galleria`);
+      setGalleryOpen(true);
+    }
+  } catch (err) {
+    toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message);
+  } finally {
+    batchRunning = false;
+    batchCancel = false;
+    if (captureAllLabel) captureAllLabel.textContent = "Acquisisci tutte (8)";
+  }
+}
+
+async function ingestTracerImage(file, source = "file") {
+  if (acquiring || batchRunning || !state.tracerOpen) return;
   acquiring = true;
   const {selectedId:id, tracerDir:dir, tracerPose:pose} = state;
   const b = getBuilding(id);
+  const previous = viewState(id,dir);
   try {
     if (source === "tab") {
-      const delay=byId("delay").checked ? 15000 : 0;
-      byId("capture-tab").textContent=delay?"Attesa 15 s…":"Acquisizione…";
-      file=await captureTab(delay);
+      if (previous.linesN > 0 && !confirm("Sostituire la foto? Le linee e porte di questa vista verranno azzerate.")) {
+        return;
+      }
+      const delayMs = byId("delay").checked ? 7000 : 0;
+      const alreadyConnected = hasActiveCaptureSession();
+      if (!alreadyConnected) {
+        toast("Seleziona la scheda «Google Earth» (permesso richiesto una sola volta)", 3500);
+      }
+      if (captureTabLabel) captureTabLabel.textContent = delayMs ? `Attesa ${Math.ceil(delayMs / 1000)} s…` : "Acquisizione…";
+      file = await captureTab({
+        url: els.tracerEarth.href,
+        delayMs,
+        onCountdown: (s) => {
+          if (captureTabLabel) captureTabLabel.textContent = s > 0 ? `Attesa ${s} s…` : "Acquisizione…";
+        },
+      });
     }
     if (!file?.type.startsWith("image/")) throw Error("Scegli un’immagine");
     const url = await asUrl(file);
-    const previous = viewState(id,dir);
-    if (!current(id,dir) || !await review(url, b.name + " · " + dir, previous.hasPhoto || previous.linesN)) return;
     if (!current(id,dir)) return;
-    let path = `local:${id}_${dir}`;
-    if (state.localMode) {
-      const r = await fetch(`${state.apiBase}/api/upload-building-view`, {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({building_id:id, dir, ...pose, data_url:url})
-      });
-      if (!r.ok) throw Error("Caricamento non riuscito");
-      path = (await r.json()).path;
-      (state.localViews[id] ??= {})[dir] = path;
-    } else await localImage(path, "put", file);
-    ensureBuildingRecord(id).views[dir] = {photo:path, source, pose, lines:[], doors:[]};
-    persistLocal();
+    if (source !== "tab" && !await review(url, b.name + " · " + dir, previous.hasPhoto || previous.linesN)) return;
+    if (!current(id,dir)) return;
+    await saveCapturedBlob(id, dir, pose, file, source);
     if (current(id,dir)) openTracer(b, {...pose,dir,earth_url:els.tracerEarth.href});
     if (state.localMode && !await saveToRepo(true)) return;
-    toast(state.localMode ? "Foto salvata in locale" : "Foto salvata solo in questo browser");
+    if (source === "tab") {
+      toast("Vista acquisita · pronta per disegnare");
+    } else {
+      toast(state.localMode ? "Foto salvata in locale" : "Foto salvata solo in questo browser");
+    }
   } catch (err) {
     toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message);
-  } finally { acquiring = false; byId("capture-tab").textContent="Acquisisci scheda"; }
+  } finally {
+    acquiring = false;
+    if (captureTabLabel) captureTabLabel.textContent = "Questa vista";
+  }
 }
 
-document.querySelector("#capture-tab").onclick = () => ingestTracerImage(null,"tab");
+captureTabBtn.onclick = () => ingestTracerImage(null, "tab");
+if (captureAllBtn) captureAllBtn.onclick = () => runBatchCapture();
+if (tracerEmptyCaptureBtn) tracerEmptyCaptureBtn.onclick = () => ingestTracerImage(null, "tab");
+if (tracerEmptyCaptureAllBtn) tracerEmptyCaptureAllBtn.onclick = () => runBatchCapture();
 els.tracerFile.onchange = e => {
   ingestTracerImage(e.target.files?.[0]);
   e.target.value = "";
@@ -1612,12 +1937,13 @@ window.addEventListener("paste", (e) => {
 });
 
 const help = {
-  line: "Linea · Due clic agli estremi di uno spigolo verticale, del tetto o della base. Maiusc aggancia a 45°. Esc annulla.",
-  stair: "Scala di profilo · Primo e ultimo gradino in salita, sul piano allineato. Se non conosci il numero, lascialo vuoto.",
-  volume: "Volume · Due clic lungo il bordo superiore. Il profilo viene estruso dalla base fino al bordo con la profondità indicata.",
-  ramp: "Rampa di profilo · Due clic dal basso verso l’alto sul piano allineato. La pendenza è stimata.",
-  door: "Porta · Trascina da un angolo all’angolo opposto dell’apertura, soglia inclusa.",
-  erase: "Gomma · Clicca su un segmento o dentro una porta per eliminarla."
+  line: "Linea · Due clic agli estremi di uno spigolo verticale, tetto o base. Maiusc aggancia a 45°.",
+  stair: "Scala di profilo · Primo e ultimo gradino in salita, sul piano allineato.",
+  volume: "Volume · Due clic lungo il bordo superiore (es. passerella o corpo sporgente).",
+  ramp: "Rampa di profilo · Due clic dal basso verso l’alto sul piano allineato.",
+  door: "Porta · Trascina da un angolo all’altro dell’apertura, soglia inclusa.",
+  window: "Finestra · Trascina da un angolo all’altro della finestra (compare anche sulle altre viste dello stesso lato).",
+  erase: "Gomma · Clicca su una linea, finestra o porta per eliminarla."
 };
 const toolHelp = document.querySelector("#tool-help");
 toolHelp.textContent = help.line;
@@ -1700,6 +2026,39 @@ function drawTracer() {
     ctx.fillStyle="#ffba59"; ctx.fillRect(x-8,y-8,16,16);
     ctx.fillStyle="#111"; ctx.font="bold 12px sans-serif"; ctx.fillText(i+1,x-4,y+4);
   });
+  // Cross-view guide projection: show features traced on OTHER angles for the same aligned building side
+  const bCur = getBuilding(state.selectedId);
+  if (bCur && vrec?.registration?.corners) {
+    const inv = unrectify(vrec.registration.corners);
+    const activeSide = vrec.registration.side;
+    const regH = Number(vrec.registration.height) || 0;
+    const sideObj = sides(bCur).find((s) => s.index === activeSide);
+    if (inv && sideObj && sideObj.width > 0 && regH > 0) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
+      ctx.lineWidth = 1.6;
+      for (const [oDir, oView] of Object.entries(state.annotations.buildings?.[bCur.id]?.views || {})) {
+        if (oDir === state.tracerDir || oView.registration?.side !== activeSide) continue;
+        const proj = projectView(bCur, oView);
+        if (!proj) continue;
+        for (const feat of proj.features) {
+          const p0 = inv([feat.start[0] / sideObj.width, feat.start[1] / regH]);
+          const p1 = inv([feat.end[0] / sideObj.width, feat.end[1] / regH]);
+          if (!p0 || !p1) continue;
+          const [x0, y0] = toPx(p0);
+          const [x1, y1] = toPx(p1);
+          if (feat.kind === "door" || feat.kind === "window") {
+            ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+          } else {
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   for (const ln of vrec?.lines || []) {
     const [x0, y0] = toPx(ln.p0);
     const [x1, y1] = toPx(ln.p1);
@@ -1710,6 +2069,11 @@ function drawTracer() {
       ctx.fillStyle = ctx.strokeStyle;
       ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
     }
+    if (ln.label) {
+      ctx.font = "600 10px Inter, system-ui, sans-serif";
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fillText(ln.label, (x0 + x1) * 0.5 + 4, (y0 + y1) * 0.5 - 5);
+    }
   }
   for (const d of vrec?.doors || []) {
     const [x0, y0] = toPx([d.x0, d.y0]);
@@ -1719,6 +2083,25 @@ function drawTracer() {
     ctx.lineWidth = 2;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    if (d.label || d.room) {
+      ctx.font = "600 10px Inter, system-ui, sans-serif";
+      ctx.fillStyle = "#b7f3da";
+      ctx.fillText(d.label || d.room, x0 + 3, y0 - 4);
+    }
+  }
+  for (const w of vrec?.windows || []) {
+    const [x0, y0] = toPx([w.x0, w.y0]);
+    const [x1, y1] = toPx([w.x1, w.y1]);
+    ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    if (w.label) {
+      ctx.font = "600 10px Inter, system-ui, sans-serif";
+      ctx.fillStyle = "#bae6fd";
+      ctx.fillText(w.label, x0 + 3, y0 - 4);
+    }
   }
   if (state.lineStart && state.cursorNorm) {
     const [x0, y0] = toPx(state.lineStart);
@@ -1732,8 +2115,9 @@ function drawTracer() {
   if (state.doorStart && state.cursorNorm) {
     const [x0, y0] = toPx(state.doorStart);
     const [x1, y1] = toPx(state.cursorNorm);
-    ctx.fillStyle = "rgba(52,195,143,0.18)";
-    ctx.strokeStyle = "#34c38f";
+    const isWin = state.tracerTool === "window";
+    ctx.fillStyle = isWin ? "rgba(56,189,248,0.18)" : "rgba(52,195,143,0.18)";
+    ctx.strokeStyle = isWin ? "#38bdf8" : "#34c38f";
     ctx.lineWidth = 2;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
@@ -1775,11 +2159,20 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
       const b = getBuilding(state.selectedId);
       if (b) renderDirBar(b);
       drawTracer();
+      return;
+    }
+    const wi = (vrec.windows || []).findIndex((w) => px >= Math.min(w.x0, w.x1) && px <= Math.max(w.x0, w.x1) && py >= Math.min(w.y0, w.y1) && py <= Math.max(w.y0, w.y1));
+    if (wi >= 0) {
+      vrec.windows.splice(wi, 1);
+      changedTrace(vrec);
+      const b = getBuilding(state.selectedId);
+      if (b) renderDirBar(b);
+      drawTracer();
     }
     return;
   }
 
-  if (state.tracerTool === "door") {
+  if (state.tracerTool === "door" || state.tracerTool === "window") {
     state.doorStart = rawPt;
     state.cursorNorm = rawPt;
     return;
@@ -1791,8 +2184,10 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
   } else {
     const endPt = snapAngle(state.lineStart, rawPt, e.shiftKey);
     const vrec = getActiveViewRec();
+    const label = byId("trace-label")?.value.trim() || "";
     vrec.lines.push({
       kind: state.tracerTool === "line" ? "edge" : state.tracerTool,
+      ...(label ? { label } : {}),
       ...(state.tracerTool==="volume"?{depth:Number(byId("depth").value)}:state.tracerTool==="line"?{}:{finish:byId("finish").value, width:Number(byId("run-width").value)||null,
         steps:state.tracerTool==="stair"?Number(byId("steps").value)||null:null}),
       p0: [Number(state.lineStart[0].toFixed(4)), Number(state.lineStart[1].toFixed(4))],
@@ -1820,13 +2215,22 @@ els.tracerCanvas.addEventListener("pointerup", () => {
   const [x1, y1] = state.cursorNorm;
   if (Math.hypot(x1 - x0, y1 - y0) > 0.01) {
     const vrec = getActiveViewRec();
-    vrec.doors.push({
-      room:byId("room").value.trim(), type:byId("door-type").value, panic:byId("panic").value, access:byId("access").value,
+    const label = byId("trace-label")?.value.trim() || "";
+    const rect = {
+      ...(label ? { label } : {}),
       x0: Number(Math.min(x0, x1).toFixed(4)),
       y0: Number(Math.min(y0, y1).toFixed(4)),
       x1: Number(Math.max(x0, x1).toFixed(4)),
       y1: Number(Math.max(y0, y1).toFixed(4)),
-    });
+    };
+    if (state.tracerTool === "window") {
+      (vrec.windows ??= []).push(rect);
+    } else {
+      vrec.doors.push({
+        room:byId("room").value.trim(), type:byId("door-type").value, panic:byId("panic").value, access:byId("access").value,
+        ...rect,
+      });
+    }
     changedTrace(vrec);
     const b = getBuilding(state.selectedId);
     if (b) renderDirBar(b);
@@ -1962,7 +2366,7 @@ function renderTriage() {
   triageEls.empty.classList.add("hidden");
   triageEls.img.classList.remove("hidden");
   triageEls.filename.textContent = item.filename || item.path;
-  triageEls.source.textContent = `${item.scope}${item.is_pano ? " · 360°" : ""} · ${item.license || "—"}`;
+  triageEls.source.textContent = `${item.is_pano ? "Panoramica 360°" : "Foto 2D (non 360°)"} · ${item.scope} · ${item.license || "—"}`;
   triageEls.res.textContent = "Caricamento...";
   triageEls.res.classList.remove("warn");
   triageEls.coords.textContent =
@@ -2164,7 +2568,8 @@ window.addEventListener("keydown", (e) => {
     if (!els.contribModal.classList.contains("hidden")) {
       els.contribModal.classList.add("hidden");
     } else if (state.tracerOpen) {
-      if (corners) { corners=null; alignmentStatus(); drawTracer(); }
+      if (galleryOpen) setGalleryOpen(false);
+      else if (corners) { corners=null; alignmentStatus(); drawTracer(); }
       else if (state.lineStart) {
         state.lineStart = null;
         drawTracer();

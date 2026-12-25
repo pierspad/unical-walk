@@ -5,12 +5,18 @@
 <h1 align="center">
   <img src="docs/assets/unical-walk-logo.png" width="42" align="absmiddle" alt="" /> UniCal Walk &nbsp;&nbsp;
   <a href="https://terrawalk-labs.github.io/unical-walk/">
-    <img src="docs/assets/cta-esplora.svg" width="235" align="absmiddle" alt="ESPLORA ADESSO — Apri UniCal 3D" />
+    <img src="docs/assets/cta-esplora.svg" width="275" align="absmiddle" alt="ESPLORA ADESSO" />
   </a>
 </h1>
 
 <p align="center">
   Campus 3D interattivo in scala metrica 1:1 dell'<strong>Università della Calabria</strong> per Web (Three.js), Unity e VR.
+</p>
+
+<p align="center">
+  <strong>Campus 3D online:</strong> <a href="https://terrawalk-labs.github.io/unical-walk/">terrawalk-labs.github.io/unical-walk</a> ·
+  <strong>Studio Dati &amp; Mappa 2D:</strong> <a href="https://terrawalk-labs.github.io/unical-walk/survey.html">terrawalk-labs.github.io/unical-walk/survey.html</a> ·
+  <strong>GitHub:</strong> <a href="https://github.com/terrawalk-labs/unical-walk">github.com/terrawalk-labs/unical-walk</a>
 </p>
 
 <p align="center">
@@ -42,4 +48,9 @@ Controlli: **`[1]`** Omino · **`[2]`** Auto · **`[3]`** Orbita libera · **`M`
 
 ## Credits
 
-Open data: **OpenStreetMap** (ODbL), **AWS / Mapzen Terrain Tiles** (Terrarium), **MASE — Geoportale Nazionale / PST LiDAR 1×1 m** ([sim.mase.gov.it/pst](https://sim.mase.gov.it/pst/), `CC BY 4.0`), [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221) (`CC BY 4.0`, Zanaga et al. 2022). App di acquisizione: [OrbisCam](https://github.com/terrawalk-labs/orbiscam). Ispirato a [lisboa-walk](https://github.com/ricardosilva1998/lisboa-walk).
+- **OpenStreetMap** — dati vettoriali strade, edifici e aree (ODbL)
+- **AWS / Mapzen Terrain Tiles** — elevazioni Terrarium di base
+- **MASE — Geoportale Nazionale / PST LiDAR 1×1 m** — DTM/DSM e altezze edifici ([sim.mase.gov.it/pst](https://sim.mase.gov.it/pst/), `CC BY 4.0`)
+- **ESA WorldCover 2021 v200** — copertura vegetale e suolo ([doi.org/10.5281/zenodo.7254221](https://doi.org/10.5281/zenodo.7254221), `CC BY 4.0`, Zanaga et al. 2022)
+- **OrbisCam** — app Android di acquisizione panoramica ([github.com/terrawalk-labs/orbiscam](https://github.com/terrawalk-labs/orbiscam))
+- **lisboa-walk** — ispirazione progettuale ([github.com/ricardosilva1998/lisboa-walk](https://github.com/ricardosilva1998/lisboa-walk))
