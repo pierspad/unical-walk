@@ -1,3 +1,10 @@
+# [1.6.0](https://github.com/pierspad/unical-walk/compare/v1.5.0...v1.6.0) (2026-12-25)
+
+
+### Features
+
+* rebuild campus approaches, courtyards and multilevel walking routes ([c5d0c4e](https://github.com/pierspad/unical-walk/commit/c5d0c4e22a788b42b5ea50581507d0c9826396fe))
+
 # [1.5.0](https://github.com/pierspad/unical-walk/compare/v1.4.1...v1.5.0) (2026-12-25)
 
 
