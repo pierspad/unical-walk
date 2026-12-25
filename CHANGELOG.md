@@ -1,3 +1,10 @@
+# [1.16.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.15.0...v1.16.0) (2026-12-25)
+
+
+### Features
+
+* **survey:** capture Google Earth views via local headless Chromium (2s delay) ([9efb942](https://github.com/terrawalk-labs/unical-walk/commit/9efb942ddb56f007771830369c18d4c350c806d2))
+
 # [1.15.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.14.0...v1.15.0) (2026-12-25)
 
 
