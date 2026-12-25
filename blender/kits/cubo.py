@@ -86,6 +86,47 @@ def _add_wall_segment(bm: bmesh.types.BMesh, p0: Vector, p1: Vector, z0: float, 
         f.material_index = mat_idx
 
 
+def _add_ground_door_portal(
+    bm: bmesh.types.BMesh,
+    center: Vector,
+    t_dir: Vector,
+    n_out: Vector,
+    z_base: float,
+    door_w: float,
+    door_h: float,
+    mat_frame: int = 6,
+    mat_glass: int = 1,
+    mat_step: int = 2,
+) -> None:
+    """Recessed glazed ground-level doorway with steel frame, lintel canopy & threshold step (<=0.42m out)."""
+    def _box(offset_n: float, offset_t: float, z0: float, z1: float, w_t: float, d_n: float, mat_idx: int) -> None:
+        h = z1 - z0
+        if h < 0.04 or w_t < 0.04 or d_n < 0.04:
+            return
+        c = Vector((center.x, center.y, (z0 + z1) * 0.5)) + n_out * offset_n + t_dir * offset_t
+        rot = Matrix((
+            (t_dir.x, n_out.x, 0.0, c.x),
+            (t_dir.y, n_out.y, 0.0, c.y),
+            (0.0, 0.0, 1.0, c.z),
+            (0.0, 0.0, 0.0, 1.0),
+        ))
+        res = bmesh.ops.create_cube(bm, size=1.0, matrix=rot @ Matrix.Diagonal((w_t, d_n, h, 1.0)))
+        for f in {face for vert in set(res["verts"]) for face in vert.link_faces}:
+            f.material_index = mat_idx
+
+    # Concrete threshold step flush at door base (strictly <= 0.42m projection)
+    _box(0.20, 0.0, z_base - 0.16, z_base + 0.12, door_w + 0.42, 0.42, mat_step)
+    # Recessed glazed door leaf panel
+    _box(0.04, 0.0, z_base + 0.10, z_base + door_h, door_w - 0.24, 0.10, mat_glass)
+    # Dark steel jambs, central mullion, and lintel header
+    _box(0.11, -(door_w * 0.5 - 0.08), z_base + 0.08, z_base + door_h + 0.12, 0.16, 0.22, mat_frame)
+    _box(0.11, (door_w * 0.5 - 0.08), z_base + 0.08, z_base + door_h + 0.12, 0.16, 0.22, mat_frame)
+    _box(0.09, 0.0, z_base + 0.10, z_base + door_h, 0.08, 0.14, mat_frame)
+    _box(0.12, 0.0, z_base + door_h, z_base + door_h + 0.16, door_w + 0.16, 0.26, mat_frame)
+    # Slim weather canopy lintel (strictly <= 0.38m projection to avoid blocking alleys!)
+    _box(0.20, 0.0, z_base + door_h + 0.14, z_base + door_h + 0.24, door_w + 0.38, 0.38, mat_step)
+
+
 def build_cubi_batch(
     buildings: list[dict],
     mats: dict,
@@ -182,13 +223,19 @@ def build_cubi_batch(
 
         # --- ROLE 2: COMPACT 2-STORY OUTER ANNEX (A / D wings like DeMaCS foreground buildings!) ---
         if cubo_role == "annex":
-            _create_prism(bm, fp, base_z, base_z + 1.4, 5, cap_top=True)
-            _create_prism(bm, win_fp, base_z + 1.4, top_z - 0.5, 1, cap_top=True)
+            ground_avg_b = float(b.get("ground_avg", base_z + 1.4))
+            ground_max_b = float(b.get("ground_max", ground_avg_b))
+            plinth_top = max(base_z + 1.4, ground_max_b + 0.45)
+            plinth_top = min(plinth_top, top_z - 4.2)
+            _create_prism(bm, fp, base_z, plinth_top, 5, cap_top=True)
+            _create_prism(bm, win_fp, plinth_top, top_z - 0.5, 1, cap_top=True)
             for lvl in range(2):
-                fz0 = base_z + lvl * ((top_z - base_z) * 0.5)
-                _create_prism(bm, fp, max(base_z + 1.3, fz0 - 0.15), fz0 + 1.18, 0, cap_top=True, cap_bot=True)
+                fz0 = plinth_top + lvl * ((top_z - plinth_top) * 0.5)
+                _create_prism(bm, fp, max(plinth_top - 0.1, fz0 - 0.15), fz0 + 1.18, 0, cap_top=True, cap_bot=True)
             _create_prism(bm, fp, top_z - 0.95, top_z + 0.35, 0, cap_top=True)
             n_a = len(fp)
+            best_door_edge = None
+            best_door_len = 0.0
             for i in range(n_a):
                 p0 = Vector((fp[i][0], fp[i][1], 0.0))
                 p1 = Vector((fp[(i + 1) % n_a][0], fp[(i + 1) % n_a][1], 0.0))
@@ -197,10 +244,26 @@ def build_cubi_batch(
                     continue
                 t_dir = edge.normalized()
                 n_out = Vector((t_dir.y, -t_dir.x, 0.0)).normalized()
+                mid_e = (p0 + p1) * 0.5
+                if n_out.dot(mid_e - Vector((cx, cy, 0.0))) < 0:
+                    n_out = -n_out
                 _add_facade_pier(bm, p0, n_out, t_dir, base_z + 1.2, top_z + 0.35, depth=0.30, thick=1.4, mat_idx=0)
                 num_bays = max(1, int(edge.length // 6.0))
                 for k in range(1, num_bays):
                     _add_facade_pier(bm, p0.lerp(p1, k / num_bays), n_out, t_dir, base_z + 1.2, top_z + 0.35, depth=0.26, thick=0.95, mat_idx=0)
+                # Candidate longest edge for 2-3 ground-floor entrance bays (away from bridge centerline)
+                if edge.length > best_door_len and edge.length >= 10.0:
+                    dist_b = (mid_e - deck_info[1]).length if deck_info else 99.0
+                    if dist_b > 7.5:
+                        best_door_len = edge.length
+                        best_door_edge = (p0, p1, t_dir, n_out)
+            if best_door_edge is not None:
+                p0, p1, t_dir, n_out = best_door_edge
+                door_count = 3 if best_door_len >= 18.0 else 2
+                door_z = max(ground_avg_b, float(b.get("ground_min", base_z)) + 0.2)
+                for dk in range(door_count):
+                    u = (dk + 1) / (door_count + 1)
+                    _add_ground_door_portal(bm, p0.lerp(p1, u), t_dir, n_out, door_z, door_w=3.0, door_h=2.65)
             _create_prism(bm, coping_fp, top_z + 0.32, top_z + 0.62, 2, cap_top=True)
             _create_prism(bm, roof_inner_fp, top_z + 0.34, top_z + 0.66, 3, cap_top=True)
             continue
@@ -374,6 +437,34 @@ def build_cubi_batch(
 
         _create_prism(bm, coping_fp, top_z + 0.50, top_z + 0.82, 2, cap_top=True)
         _create_prism(bm, roof_inner_fp, top_z + 0.52, top_z + 0.86, 3, cap_top=True)
+
+        # Ground-level recessed entrance portal on tower's longest non-bridge-facing edge
+        if not is_south_blind:
+            best_g_edge = None
+            best_g_len = 0.0
+            for i in range(n):
+                p0 = Vector((fp[i][0], fp[i][1], 0.0))
+                p1 = Vector((fp[(i + 1) % n][0], fp[(i + 1) % n][1], 0.0))
+                edge = p1 - p0
+                if edge.length < 7.0:
+                    continue
+                t_dir = edge.normalized()
+                n_out = Vector((t_dir.y, -t_dir.x, 0.0)).normalized()
+                mid_e = (p0 + p1) * 0.5
+                if n_out.dot(mid_e - Vector((cx, cy, 0.0))) < 0:
+                    n_out = -n_out
+                if deck_info is not None:
+                    # Skip the bridge-facing edge (handled by upper-deck lobby doorway)
+                    if (mid_e - deck_info[1]).length < 10.5 and n_out.dot(deck_info[1] - mid_e) > 0:
+                        continue
+                if edge.length > best_g_len:
+                    best_g_len = edge.length
+                    best_g_edge = (p0, p1, t_dir, n_out)
+            if best_g_edge is not None:
+                p0, p1, t_dir, n_out = best_g_edge
+                door_z = float(b.get("ground_avg", base_z + 1.5))
+                if not is_enterable or (deck_info is None or door_z + 3.0 < deck_info[0]):
+                    _add_ground_door_portal(bm, p0.lerp(p1, 0.5), t_dir, n_out, door_z, door_w=2.4, door_h=2.6)
 
         if idx % 10 < 7 and float(b["area_m2"]) > 180.0:
             solar_fp = _inset_polygon(fp, max(2.2, min(4.2, math.sqrt(float(b["area_m2"])) * 0.14)))

@@ -8,15 +8,16 @@
     "note": "Local ENU metric origin centered on Ponte Pietro Bucci (+X East, +Y North in Blender Z-up; glTF export maps to +Y up)."
   },
   "bbox": {
-    "south": 39.3527,
-    "west": 16.2185,
-    "north": 39.3695,
-    "east": 16.2333
+    "south": 39.3500,
+    "west": 16.2140,
+    "north": 39.3720,
+    "east": 16.2390
   },
   "elevation": {
     "provider": "aws_terrarium",
     "zoom": 15,
     "grid_step_m": 10.0,
+    "ref_elevation_m": 193.03,
     "vertical_exaggeration": 1.0,
     "smooth_sigma": 0.9,
     "note": "Public AWS Terrarium elevation tiles (z15 ~3.7m/px). Zeroed relative to reference elevation stored in terrain.json."
@@ -29,7 +30,7 @@
     "default_floor_height_m": 3.6,
     "cubo_default_levels": 4,
     "foundation_depth_m": 8.0,
-    "max_trees": 650,
+    "max_trees": 2100,
     "max_streetlights": 160
   },
   "sun": {

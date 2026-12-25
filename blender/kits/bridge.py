@@ -66,7 +66,13 @@ def _add_cyl(bm: bmesh.types.BMesh, base: Vector, r0: float, r1: float, h: float
         f.material_index = mat_idx
 
 
-def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Collection, entrances=()) -> list[bpy.types.Object]:
+def build_ponte_bucci(
+    bridge_data: dict,
+    mats: dict,
+    collection: bpy.types.Collection,
+    entrances=(),
+    wall_out: list | None = None,
+) -> list[bpy.types.Object]:
     profile = bridge_data["profile"]
     width = float(bridge_data["width_m"])
     half_w = width * 0.5
@@ -100,6 +106,16 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
     lower_w = width * 0.86
     half_lw = lower_w * 0.5
     lower_thick = 0.55
+
+    def _add_wall(p0: Vector, p1: Vector, z0: float, z1: float, pad: float = 0.10) -> None:
+        if wall_out is None:
+            return
+        wall_out.append([
+            round(float(p0.x), 2), round(float(p0.y), 2),
+            round(float(p1.x), 2), round(float(p1.y), 2),
+            round(float(z0), 2), round(float(z1), 2),
+            round(float(pad), 2),
+        ])
 
     # 4 walkable side stairways connecting Ponte Scoperto <-> Ponte Coperto in clear gaps between Cubi
     stair_spots = {14: -1.0, 35: -1.0, 53: -1.0, 71: -1.0}
@@ -149,12 +165,15 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
                 if i < 4:
                     _add_oriented_box(bm, center + edge_off + up * 0.39, fwd3, right, up, 0.32, length + 0.04, 0.78, 4)
                     _add_box_between(bm, start + edge_off + up*.8, end + edge_off + up*.8, .36, .07, 3)
+                    _add_wall(start + edge_off, end + edge_off, min(start.z, end.z) - 0.6, max(start.z, end.z) + 1.4, pad=0.14)
                     continue
                 # White grid-mesh parapet panel
                 _add_oriented_box(bm, center + edge_off + up * 0.54, fwd3, right, up, 0.14, length + 0.04, 0.92, 13)
                 # Dark steel top cap rail & vertical posts
                 _add_box_between(bm, start + edge_off + up * 1.04, end + edge_off + up * 1.04, 0.14, 0.10, 6)
                 _add_box_between(bm, start + edge_off, start + edge_off + up * 1.08, 0.12, 0.12, 6)
+                # Solid railing collider so player never walks through parapet or falls off Ponte Bucci!
+                _add_wall(start + edge_off, end + edge_off, min(start.z, end.z) - 0.6, max(start.z, end.z) + 1.4, pad=0.10)
                 # Inner galvanized highway W-beam guardrail (exact Mapillary detail!)
                 w_off = right * (side * (half_w - 0.42))
                 _add_oriented_box(bm, center + w_off + up * 0.44, fwd3, right, up, 0.12, length + 0.04, 0.28, 5)
@@ -192,6 +211,9 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
                     _add_box_between(bm, u0, l1, 0.18, 0.18, 6)
                 else:
                     _add_box_between(bm, l0, u1, 0.18, 0.18, 6)
+                # Lower-deck outer truss barrier so player stays safely on Ponte Coperto (skip stair landings!)
+                if stair_spots.get(i) != side and stair_spots.get(i - 1) != side:
+                    _add_wall(l0, l1, min(l0.z, l1.z) - 0.6, max(l0.z, l1.z) + 1.8, pad=0.10)
 
     # Short transverse catwalks seen from the 3B entrance.
     for entry in entrances:
@@ -202,6 +224,9 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
             center = root + right*(side*(half_w+reach/2)) + axis*(sign*(door_width/2+.1))
             _add_oriented_box(bm,center+up*.54,axis,right,up,reach,.1,1,13)
             _add_oriented_box(bm,center+up*1.07,axis,right,up,reach,.14,.08,6)
+            p_a = root + right*(side*half_w) + axis*(sign*(door_width/2+.1))
+            p_b = root + right*(side*(half_w+reach)) + axis*(sign*(door_width/2+.1))
+            _add_wall(p_a, p_b, entry["lobby_z"] - 0.6, entry["lobby_z"] + 1.4, pad=0.08)
 
     # Smooth sloped entry/exit ramps connecting Ponte_Bucci_Coperto cleanly down to ground/service roads
     if lower_indices:
@@ -267,9 +292,11 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
                 _add_box_between(bm, fp0 + roff + up * 0.96, fp1 + roff + up * 0.96, 0.07, 0.07, 6)
                 _add_box_between(bm, fp0 + roff, fp0 + roff + up * 0.98, 0.06, 0.06, 6)
                 _add_box_between(bm, fp1 + roff, fp1 + roff + up * 0.98, 0.06, 0.06, 6)
+                _add_wall(fp0 + roff, fp1 + roff, min(fp0.z, fp1.z) - 1.2, max(fp0.z, fp1.z) + 1.4, pad=0.08)
         # Outer rail on top landing & support pier under mid landing
         o_rail = right * (side * (stair_w * 0.5 - 0.06))
         _add_box_between(bm, top_land + o_rail - axis * 1.4 + up * 0.96, top_land + o_rail + axis * 1.4 + up * 0.96, 0.07, 0.07, 6)
+        _add_wall(top_land + o_rail - axis * 1.4, top_land + o_rail + axis * 1.4, top_land.z - 0.6, top_land.z + 1.4, pad=0.08)
         pier_h = max(1.0, mid_land.z - p_mid["ground_z"] + 1.5)
         _add_oriented_box(bm, mid_land - up * (pier_h * 0.5), axis, right, up, 0.65, 0.65, pier_h, 3)
 
@@ -335,6 +362,7 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
             for side in (-1.0, 1.0):
                 off = right * (side * (width * (1.0 + u0 * 0.35) * 0.5 - 0.22))
                 _add_oriented_box(bm, midr + off + up * 0.36, fwd_r, right, up, 0.44, seg_l + 0.1, 0.72, 4)
+                _add_wall(p0r + off, p1r + off, min(p0r.z, p1r.z) - 0.6, max(p0r.z, p1r.z) + 1.4, pad=0.14)
 
     # ICONIC glazed steel curtain-wall skybridges spanning between opposing Cubi (mly_625806582802185.jpg!)
     # Positioned ~6.4 m above pedestrian deck so Omino walks cleanly underneath!

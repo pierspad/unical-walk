@@ -196,7 +196,7 @@ def main() -> int:
 
     smooth_z = gaussian_smooth_2d(raw_z, float(cfg["elevation"]["smooth_sigma"]))
     # Reference height at campus minimum (so terrain sits cleanly above Z=0 with good floating point precision)
-    ref_z = float(np.percentile(smooth_z, 5))
+    ref_z = float(cfg["elevation"].get("ref_elevation_m", np.percentile(smooth_z, 5)))
     rel_z = (smooth_z - ref_z) * float(cfg["elevation"]["vertical_exaggeration"])
 
     def sample_rel_z(x: float, y: float) -> float:
@@ -392,6 +392,9 @@ def main() -> int:
             return None
         return clean_polygon(unary_union(polys))
 
+    # Only explicit floor counts from the survey override inferred heights.
+    survey_path = ROOT / "data/ground_truth/annotations.json"
+    surveyed = json.loads(survey_path.read_text()).get("buildings", {}) if survey_path.exists() else {}
     buildings = []
     anfiteatro_poly = None
     seen_bldg_ids = set()
@@ -442,6 +445,9 @@ def main() -> int:
 
         dist_bridge = float(poly.distance(spine_line))
         levels = parse_float(tags.get("building:levels"))
+        observed = surveyed.get(bid, {}).get("levels")
+        if type(observed) is int and 1 <= observed <= 100:
+            levels = observed
         explicit_h = parse_float(tags.get("height"))
         floor_h = float(cfg["campus"]["default_floor_height_m"])
 
@@ -547,6 +553,9 @@ def main() -> int:
 
     # 3. Extract roads, paths, plazas, parking, green areas, waterways
     ROAD_WIDTHS = {
+        "motorway": 10.5, "trunk": 9.0, "motorway_link": 5.0, "trunk_link": 5.0,
+        "primary_link": 5.0, "secondary_link": 5.0, "tertiary_link": 5.0,
+        "living_street": 4.5, "track": 3.2,
         "primary": 10.0,
         "secondary": 9.0,
         "tertiary": 8.0,
@@ -579,7 +588,15 @@ def main() -> int:
             if line.is_empty:
                 continue
             sub_lines = [line] if line.geom_type == "LineString" else [g for g in getattr(line, "geoms", []) if g.geom_type == "LineString"]
-            width = parse_float(tags.get("width"), ROAD_WIDTHS[hw]) or ROAD_WIDTHS[hw]
+            width = parse_float(tags.get("width"))
+            width_source = "osm"
+            if width is None or not 0.5 <= width <= 45:
+                lanes = parse_float(tags.get("lanes"))
+                width = ROAD_WIDTHS[hw]
+                width_source = "class"
+                if lanes and 1 <= lanes <= 8 and hw in {"motorway", "trunk", "primary", "secondary", "tertiary"}:
+                    width = lanes * 3.25 + 0.5
+                    width_source = "lanes"
             kind = "foot" if hw in ("footway", "path", "steps", "cycleway", "pedestrian") else "road"
             for s_idx, sl in enumerate(sub_lines):
                 if sl.length < 1.5:
@@ -590,7 +607,7 @@ def main() -> int:
                 for k in range(len(coords_2d) - 1):
                     p0, p1 = coords_2d[k], coords_2d[k + 1]
                     seg_d = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-                    steps = max(1, int(math.ceil(seg_d / 14.0)))
+                    steps = max(1, int(math.ceil(seg_d / 6.0)))
                     for s_i in range(1, steps + 1):
                         u = s_i / steps
                         dense_pts.append((p0[0] + (p1[0] - p0[0]) * u, p0[1] + (p1[1] - p0[1]) * u))
@@ -604,6 +621,9 @@ def main() -> int:
                     "highway": hw,
                     "kind": kind,
                     "width": round(float(width), 2),
+                    "width_source": width_source,
+                    "surface": tags.get("surface"),
+                    "sidewalk": tags.get("sidewalk"),
                     "bridge": tags.get("bridge") == "yes",
                     "layer": parse_float(tags.get("layer"), 0),
                     "tunnel": tags.get("tunnel") in ("yes", "building_passage"),
@@ -629,6 +649,7 @@ def main() -> int:
                         "id": f"w{wid}",
                         "name": tags.get("name", ""),
                         "kind": kind,
+                        "sports": tags.get("leisure") in ("pitch", "stadium"),
                         "area_m2": round(float(poly.area), 1),
                         "avg_z": round(sample_rel_z(poly.centroid.x, poly.centroid.y), 2),
                         "polygon": coords,
@@ -652,6 +673,7 @@ def main() -> int:
                     "x": round(tx, 2),
                     "y": round(ty, 2),
                     "z": round(sample_rel_z(tx, ty), 2),
+                    "source": "osm",
                     "scale": round(float(rng.uniform(0.85, 1.35)), 2),
                     "kind": ["pine", "oak", "cypress"][int(rng.integers(0, 3))],
                 })
@@ -662,13 +684,20 @@ def main() -> int:
     bldg_guard = unary_union(bldg_union_polys) if bldg_union_polys else None
     bridge_guard = spine_line.buffer(16.0)
 
-    green_areas = [a for a in areas if a["kind"] == "green" and a["area_m2"] > 120]
+    green_areas = [a for a in areas if a["kind"] == "green" and a["area_m2"] > 120 and not a.get("sports")]
     if len(trees) < max_trees and green_areas:
-        attempts = 0
-        while len(trees) < max_trees and attempts < 4000:
-            attempts += 1
-            ga = green_areas[int(rng.integers(0, len(green_areas)))]
-            poly = Polygon(ga["polygon"])
+        from collections import defaultdict
+        cells = defaultdict(list)
+        def cell(x, y):
+            return math.floor(x / 7.5), math.floor(y / 7.5)
+        for t in trees:
+            cells[cell(t["x"], t["y"])].append((t["x"], t["y"]))
+        polygons = [Polygon(a["polygon"]) for a in green_areas]
+        weights = np.array([p.area for p in polygons])
+        for index in rng.choice(len(polygons), size=max_trees * 15, p=weights / weights.sum()):
+            if len(trees) >= max_trees:
+                break
+            poly = polygons[index]
             minx, miny, maxx, maxy = poly.bounds
             tx = float(rng.uniform(minx, maxx))
             ty = float(rng.uniform(miny, maxy))
@@ -679,8 +708,12 @@ def main() -> int:
                 continue
             if bldg_guard is not None and bldg_guard.contains(p):
                 continue
-            if any(math.hypot(tx - t["x"], ty - t["y"]) < 7.5 for t in trees[-120:]):
+            i, j = cell(tx, ty)
+            if any(math.hypot(tx - x, ty - y) < 7.5
+                   for a in range(i-1, i+2) for b in range(j-1, j+2)
+                   for x, y in cells.get((a, b), ())):
                 continue
+            cells[i, j].append((tx, ty))
             trees.append({
                 "x": round(tx, 2),
                 "y": round(ty, 2),
@@ -764,6 +797,65 @@ def main() -> int:
         "anfiteatro": anfiteatro_poly,
         "south_entrance": south_entrance,
     }
+    # Extract real OSM benches & named venues (from osm_unical.json + cached osm_venues.json, zero invented items)
+    venue_nodes_by_id: dict[int, dict] = {}
+    bench_nodes_by_id: dict[int, dict] = {}
+
+    def _collect_node_el(el: dict) -> None:
+        if el.get("type") != "node":
+            return
+        t = el.get("tags") or {}
+        if not t:
+            return
+        nid = int(el["id"])
+        lat_n, lon_n = float(el["lat"]), float(el["lon"])
+        if t.get("amenity") == "bench":
+            bench_nodes_by_id[nid] = {"id": nid, "lat": lat_n, "lon": lon_n, "tags": t}
+        if t.get("name") and any(k in t for k in ("amenity", "shop", "office", "tourism", "leisure", "public_transport", "highway", "craft", "healthcare")):
+            venue_nodes_by_id[nid] = {"id": nid, "lat": lat_n, "lon": lon_n, "tags": t}
+
+    for el in osm.get("elements", []):
+        _collect_node_el(el)
+    venues_raw_path = RAW_DIR / "osm_venues.json"
+    if venues_raw_path.exists():
+        vraw = json.loads(venues_raw_path.read_text(encoding="utf-8"))
+        for el in vraw.get("elements", []):
+            _collect_node_el(el)
+
+    benches_out = []
+    for nid, item in sorted(bench_nodes_by_id.items()):
+        bx, by = proj.to_xy(item["lat"], item["lon"])
+        if gx0 <= bx <= gx1 and gy0 <= by <= gy1:
+            benches_out.append({
+                "id": f"n{nid}",
+                "x": round(float(bx), 2),
+                "y": round(float(by), 2),
+                "z": round(sample_rel_z(bx, by), 2),
+                "lat": round(item["lat"], 6),
+                "lon": round(item["lon"], 6),
+            })
+
+    venues_out = []
+    for nid, item in sorted(venue_nodes_by_id.items()):
+        vx, vy = proj.to_xy(item["lat"], item["lon"])
+        if gx0 <= vx <= gx1 and gy0 <= vy <= gy1:
+            t = item["tags"]
+            kind = (
+                t.get("amenity") or t.get("shop") or t.get("office")
+                or t.get("public_transport") or t.get("leisure") or t.get("tourism")
+                or t.get("highway") or "place"
+            )
+            venues_out.append({
+                "id": f"n{nid}",
+                "name": str(t["name"]).strip(),
+                "kind": str(kind),
+                "x": round(float(vx), 2),
+                "y": round(float(vy), 2),
+                "z": round(sample_rel_z(vx, vy), 2),
+                "lat": round(item["lat"], 6),
+                "lon": round(item["lon"], 6),
+            })
+
     summary = {
         "origin": cfg["origin"],
         "ref_elevation_m": round(ref_z, 2),
@@ -775,6 +867,8 @@ def main() -> int:
         "roads_total": len(roads),
         "areas_total": len(areas),
         "trees_total": len(trees),
+        "benches_total": len(benches_out),
+        "venues_total": len(venues_out),
     }
 
     (OUT_DIR / "terrain.json").write_text(json.dumps(terrain_out), encoding="utf-8")
@@ -783,6 +877,8 @@ def main() -> int:
     (OUT_DIR / "roads.json").write_text(json.dumps(roads), encoding="utf-8")
     (OUT_DIR / "areas.json").write_text(json.dumps(areas), encoding="utf-8")
     (OUT_DIR / "trees.json").write_text(json.dumps(trees), encoding="utf-8")
+    (OUT_DIR / "benches.json").write_text(json.dumps(benches_out, ensure_ascii=False), encoding="utf-8")
+    (OUT_DIR / "venues.json").write_text(json.dumps(venues_out, ensure_ascii=False, indent=2), encoding="utf-8")
     (OUT_DIR / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     print("[process] Summary:", json.dumps(summary, indent=2))

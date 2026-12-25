@@ -133,7 +133,17 @@ def build_south_entrance(
     terrain: dict,
     mats: dict,
     collection: bpy.types.Collection,
+    wall_out: list | None = None,
 ) -> list[bpy.types.Object]:
+    def _add_wall(p0: Vector, p1: Vector, z0: float, z1: float, pad: float = 0.10) -> None:
+        if wall_out is None:
+            return
+        wall_out.append([
+            round(float(p0.x), 2), round(float(p0.y), 2),
+            round(float(p1.x), 2), round(float(p1.y), 2),
+            round(float(z0), 2), round(float(z1), 2),
+            round(float(pad), 2),
+        ])
     se = bridge_data.get("south_entrance") or {}
     profile = bridge_data["profile"]
     if not profile:
@@ -206,6 +216,7 @@ def build_south_entrance(
     _add_oriented_box(bm, stele_c + up * 1.12, axis, right, up, 2.15, 0.42, 1.72, 2)
     # Dark plaque recess facing South
     _add_oriented_box(bm, stele_c + up * 1.18 - axis * 0.22, axis, right, up, 1.65, 0.05, 0.92, 6)
+    _add_wall(stele_c - right * 1.1, stele_c + right * 1.1, plaza_top_z - 0.5, plaza_top_z + 2.4, pad=0.22)
 
     # =========================================================================
     # 2. LE PENSILINE — Unical Bus Terminal (exact OSM coords W120516827 & lanes)
@@ -348,6 +359,15 @@ def build_south_entrance(
     # Overhanging flat roof + blue fascia accent
     _add_oriented_box(bm, kc + up * 2.92, b_fwd, b_right, up, 4.3, 4.9, 0.26, 6)
     _add_oriented_box(bm, kc + up * 2.92, b_fwd, b_right, up, 4.38, 4.98, 0.14, 4)
+    # Ticket kiosk wall colliders (prevents clipping inside the booth)
+    kc_corners = [
+        kc - b_right * 1.75 - b_fwd * 2.0,
+        kc + b_right * 1.75 - b_fwd * 2.0,
+        kc + b_right * 1.75 + b_fwd * 2.0,
+        kc - b_right * 1.75 + b_fwd * 2.0,
+    ]
+    for ci in range(4):
+        _add_wall(kc_corners[ci], kc_corners[(ci + 1) % 4], kz - 1.0, kz + 3.2, pad=0.14)
 
     # Walkable connecting steps & paved walkway from Pensiline up to East edge of South Plaza (W1171539694)
     # Note: W1171539694 runs West->East (points[0] is at Plaza edge, points[-1] is at Pensiline edge)
@@ -388,6 +408,7 @@ def build_south_entrance(
         _add_box_between(bm, sp0 + off + up * 0.96, sp1 + off + up * 0.96, 0.07, 0.07, 5)
         _add_cyl(bm, sp0 + off - up * 0.2, 0.05, 0.05, 1.2, 6, 5)
         _add_cyl(bm, sp1 + off - up * 0.2, 0.05, 0.05, 1.2, 6, 5)
+        _add_wall(sp0 + off, sp1 + off, min(sp0.z, sp1.z) - 1.2, max(sp0.z, sp1.z) + 1.4, pad=0.10)
 
     # The OSM stairs stop short of the plaza. Complete the upper landing and
     # the separate curved pavement between the bus stop and the east facade.
@@ -400,6 +421,7 @@ def build_south_entrance(
     def low_wall(a, b, height):
         _add_box_between(bm, a+up*height*.42, b+up*height*.42, .24, height*1.14, 15)
         _add_box_between(bm, a+up*height, b+up*height, .31, .07, 2)
+        _add_wall(a, b, min(a.z, b.z) - 0.8, max(a.z, b.z) + height + 0.4, pad=0.12)
 
     def twin_light(pt):
         _add_cyl(bm, pt, .065, .05, 3.45, 8, 6)
@@ -459,6 +481,8 @@ def build_south_entrance(
                 _add_box_between(bm,a+off+up*h,b+off+up*h,.055,.055,5)
             for i in range(4):
                 _add_cyl(bm,a.lerp(b,i/3)+off-up*.1,.04,.04,1.1,6,5)
+            # Side balustrade collider stops player from clipping into stair flanks!
+            _add_wall(a + off, b + off, min(a.z, b.z) - 1.5, max(a.z, b.z) + 1.4, pad=0.08)
 
     # =========================================================================
     # 3. PRATO "UNICAL" — Clipped boxwood hedge letters + monolith sculptures

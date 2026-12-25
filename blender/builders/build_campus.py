@@ -23,7 +23,7 @@ from kits.bridge import build_ponte_bucci
 from kits.context import build_context_batch, build_landmarks_batch
 from kits.cubo import build_cubi_batch
 from kits.materials import apply_box_uv, build_material_library
-from kits.props import build_streetlights_batch, build_tree_prototypes, build_trees_batch
+from kits.props import build_benches_batch, build_streetlights_batch, build_tree_prototypes, build_trees_batch
 from kits.south_entrance import build_south_entrance
 
 
@@ -226,6 +226,8 @@ def main() -> int:
     roads = json.loads((proc / "roads.json").read_text(encoding="utf-8"))
     areas = json.loads((proc / "areas.json").read_text(encoding="utf-8"))
     trees = json.loads((proc / "trees.json").read_text(encoding="utf-8"))
+    benches = json.loads((proc / "benches.json").read_text(encoding="utf-8")) if (proc / "benches.json").exists() else []
+    venues = json.loads((proc / "venues.json").read_text(encoding="utf-8")) if (proc / "venues.json").exists() else []
 
     clear_scene()
     mats = build_material_library(proc / "textures")
@@ -239,13 +241,24 @@ def main() -> int:
     zone_objects: dict[str, list[bpy.types.Object]] = {}
     zone_objects["terrain"] = [build_terrain_mesh(terrain, mats, cols["terrain"])]
     zone_objects["roads"] = build_roads_and_areas(json.loads((proc / "surfaces.json").read_text()), mats, cols["roads"])
+    extra_walls_blender: list[list[float]] = []
     cubi_objs, cubi_floor_objs, enterable_meta = build_cubi_batch(cubi_list, mats, cols["cubi"], bridge_data=bridge)
-    zone_objects["bridge"] = build_ponte_bucci(bridge, mats, cols["bridge"], enterable_meta) + build_south_entrance(bridge, terrain, mats, cols["bridge"])
+    zone_objects["bridge"] = (
+        build_ponte_bucci(bridge, mats, cols["bridge"], enterable_meta, wall_out=extra_walls_blender)
+        + build_south_entrance(bridge, terrain, mats, cols["bridge"], wall_out=extra_walls_blender)
+    )
     zone_objects["cubi"] = cubi_objs + cubi_floor_objs
     zone_objects["landmarks"] = build_landmarks_batch(landmark_list, mats, cols["landmarks"])
     zone_objects["context"] = build_context_batch(context_list, mats, cols["context"])
-    zone_objects["vegetation"] = build_trees_batch(trees, mats, cols["vegetation"])
-    zone_objects["props"] = build_streetlights_batch(roads, int(cfg["campus"]["max_streetlights"]), mats, cols["props"])
+    # Limit BMesh operations to small batches. Web uses instanced prototypes.
+    zone_objects["vegetation"] = [
+        obj for i in range(0, len(trees), 32)
+        for obj in build_trees_batch(trees[i:i + 32], mats, cols["vegetation"])
+    ]
+    zone_objects["props"] = (
+        build_streetlights_batch(roads, int(cfg["campus"]["max_streetlights"]), mats, cols["props"])
+        + build_benches_batch(benches, mats, cols["props"])
+    )
 
     setup_lighting(cfg)
 
@@ -415,7 +428,7 @@ def main() -> int:
         print(f"[web-opt] Downscaled {len(resized_imgs)} textures to <=512px for fast web download")
 
     # Export unified Draco + WebP compressed Web GLB (uses tiny LOD tree prototypes instead of 152k baked trees!)
-    web_objs = [o for o in all_objs if o.name != "UniCal_Trees"] + proto_objs
+    web_objs = [o for o in all_objs if o not in zone_objects["vegetation"]] + proto_objs
     web_glb = ROOT / "exports" / "web" / "unical_campus.glb"
     export_glb(web_objs, web_glb, export_yup=True, webp_textures=True, draco=True, webp_quality=72)
 
@@ -516,8 +529,17 @@ def main() -> int:
                 round(wx0, 2), round(-wy0, 2),
                 round(wx1, 2), round(-wy1, 2),
                 round(em["lobby_z"] - 0.5, 2),
-                round(em["lobby_z"] + 3.8, 2),
+                round(em["lobby_z"] + 4.2, 2),
             ])
+    # Add railing, stair-side, parapet, stele, and kiosk wall colliders from bridge & south_entrance
+    for seg in extra_walls_blender:
+        wx0, wy0, wx1, wy1, wz0, wz1, pad = seg
+        wall_colliders.append([
+            round(wx0, 2), round(-wy0, 2),
+            round(wx1, 2), round(-wy1, 2),
+            round(wz0, 2), round(wz1, 2),
+            round(pad, 2),
+        ])
 
     # Export compact green polygons for real-time 3D instanced grass tufts in Three.js
     grass_zones = []
@@ -549,6 +571,114 @@ def main() -> int:
         yaw = round(float((hash((t["x"], t["y"])) % 360) * math.pi / 180.0), 2)
         tree_instances_gltf.append([tx, ty, tz, yaw, round(float(t.get("scale", 1.0)), 2), kind_map.get(t.get("kind", "oak"), 0)])
 
+    # Build structured Points of Interest (POIs) in glTF coordinates for the expandable minimap
+    def _find_bldg_poi(match_fn, poi_id: str, label: str, short: str, category: str) -> dict | None:
+        for b in buildings:
+            if match_fn(b):
+                fp = b.get("footprint") or []
+                if not fp:
+                    continue
+                bcx = sum(float(p[0]) for p in fp) / len(fp)
+                bcy = sum(float(p[1]) for p in fp) / len(fp)
+                bz = float(b.get("ground_avg", b.get("base_z", 20.0)))
+                return {
+                    "id": poi_id,
+                    "label": label,
+                    "short": short,
+                    "category": category,
+                    "pos": blender_to_gltf((bcx, bcy, bz + 0.5)),
+                    "deck": "upper",
+                }
+        return None
+
+    pois: list[dict] = [
+        {
+            "id": "poi_pensiline",
+            "label": "Pensiline Terminal",
+            "short": "BUS",
+            "category": "transit",
+            "pos": blender_to_gltf((pens_cx, pens_cy, pens_gz + 0.5)),
+            "deck": "upper",
+        },
+        {
+            "id": "poi_south",
+            "label": "Ingresso Sud",
+            "short": "SUD",
+            "category": "bridge",
+            "pos": blender_to_gltf((omino_spawn_b[0], omino_spawn_b[1], plaza_z + 0.2)),
+            "deck": "upper",
+        },
+        {
+            "id": "poi_0bc",
+            "label": "Cubi 0B / 0C",
+            "short": "0BC",
+            "category": "cubo",
+            "pos": blender_to_gltf((prof[min(2, len(prof) - 1)]["x"], prof[min(2, len(prof) - 1)]["y"], prof[min(2, len(prof) - 1)]["deck_z"] + 0.2)),
+            "deck": "upper",
+        },
+        {
+            "id": "poi_1b",
+            "label": "Scala 1B",
+            "short": "1B",
+            "category": "cubo",
+            "pos": blender_to_gltf(station_point(32.3, 69, 0.4)),
+            "deck": "upper",
+        },
+        {
+            "id": "poi_bridge_mid",
+            "label": "Ponte Scoperto",
+            "short": "SUP",
+            "category": "bridge",
+            "pos": blender_to_gltf((p_mid["x"], p_mid["y"], p_mid["deck_z"] + 0.2)),
+            "deck": "upper",
+        },
+        {
+            "id": "poi_bridge_low",
+            "label": "Ponte Coperto",
+            "short": "INF",
+            "category": "bridge",
+            "pos": blender_to_gltf((p_mid["x"], p_mid["y"], p_mid["deck_z"] - float(bridge["lower_height_m"]) + 0.2)),
+            "deck": "lower",
+        },
+        {
+            "id": "poi_demacs",
+            "label": "DeMaCS (30B/31B)",
+            "short": "MAT",
+            "category": "dept",
+            "pos": blender_to_gltf(station_point(30, 770, 0.5)),
+            "deck": "upper",
+        },
+        {
+            "id": "poi_north",
+            "label": "Ingresso Nord",
+            "short": "NORD",
+            "category": "bridge",
+            "pos": blender_to_gltf((p_north["x"], p_north["y"], p_north["deck_z"] + 0.2)),
+            "deck": "upper",
+        },
+    ]
+    anfi = bridge.get("anfiteatro")
+    if anfi and anfi.get("center"):
+        pois.append({
+            "id": "poi_anfiteatro",
+            "label": "Anfiteatro",
+            "short": "ANF",
+            "category": "landmark",
+            "pos": blender_to_gltf((float(anfi["center"][0]), float(anfi["center"][1]), float(anfi.get("avg_z", 22.0)) + 0.5)),
+            "deck": "upper",
+        })
+    for finder, pid, lbl, shrt, cat in (
+        (lambda b: b.get("name", "").upper() == "12B", "poi_12b", "Cubo 12B", "12B", "cubo"),
+        (lambda b: b.get("name", "").upper() == "14B", "poi_14b", "Cubo 14B", "14B", "cubo"),
+        (lambda b: "polifunzionale" in (b.get("name") or "").lower(), "poi_poli", "Polifunzionale", "POL", "landmark"),
+        (lambda b: b.get("landmark_kind") == "biblioteca", "poi_biblio", "Biblioteca", "BIB", "landmark"),
+        (lambda b: b.get("landmark_kind") == "aula_magna", "poi_aula", "Aula Magna", "AM", "landmark"),
+        (lambda b: b.get("landmark_kind") == "teatro", "poi_tau", "Teatro TAU", "TAU", "landmark"),
+    ):
+        item = _find_bldg_poi(finder, pid, lbl, shrt, cat)
+        if item:
+            pois.append(item)
+
     manifest = {
         "name": cfg["name"],
         "version": cfg["version"],
@@ -562,6 +692,17 @@ def main() -> int:
         "grass_zones": grass_zones[:28],
         "tree_instances": tree_instances_gltf,
         "enterable_cubi_count": len(enterable_meta),
+        "pois": pois,
+        "venues": [
+            {
+                "id": v["id"],
+                "label": v["name"],
+                "kind": v["kind"],
+                "pos": blender_to_gltf((float(v["x"]), float(v["y"]), float(v["z"]) + 0.5)),
+            }
+            for v in venues
+            if v.get("kind") not in ("platform", "stop_position") and len(v.get("name", "")) >= 3
+        ],
         "spawns": {
             "omino": {
                 "pos": blender_to_gltf(omino_spawn_b),

@@ -35,7 +35,8 @@ def latlon_to_tile(lat: float, lon: float, zoom: int) -> tuple[int, int]:
 
 def fetch_osm(bbox: dict, force: bool = False) -> pathlib.Path:
     out_path = RAW_DIR / "osm_unical.json"
-    if out_path.exists() and not force and out_path.stat().st_size > 10_000:
+    bounds_path = RAW_DIR / "osm_bounds.json"
+    if bounds_path.exists() and json.loads(bounds_path.read_text()) == bbox and out_path.exists() and not force and out_path.stat().st_size > 10_000:
         print(f"[fetch] Using cached OSM data: {out_path} ({out_path.stat().st_size // 1024} KB)")
         return out_path
 
@@ -45,6 +46,7 @@ def fetch_osm(bbox: dict, force: bool = False) -> pathlib.Path:
 (
   way[~"^(building|building:part|highway|landuse|leisure|natural|waterway|amenity|man_made|barrier|area:highway|parking)$"~"."];
   relation[type=multipolygon][~"^(building|building:part|landuse|leisure|natural|waterway|amenity)$"~"."];
+  node[name][~"^(amenity|shop|office|tourism|leisure|public_transport|highway|craft|healthcare)$"~"."];
   node[natural=tree];
   node[amenity~"^(bench|fountain|bus_station)$"];
   node[highway=street_lamp];
@@ -73,6 +75,7 @@ out skel qt;
                     raise RuntimeError(f"Overpass remark: {payload['remark']}")
                 RAW_DIR.mkdir(parents=True, exist_ok=True)
                 out_path.write_text(json.dumps(payload), encoding="utf-8")
+                bounds_path.write_text(json.dumps(bbox))
                 print(
                     f"[fetch] Saved {len(payload['elements'])} OSM elements "
                     f"({out_path.stat().st_size // 1024} KB) -> {out_path}"

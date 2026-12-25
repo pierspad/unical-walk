@@ -276,3 +276,36 @@ def build_streetlights_batch(roads: list[dict], max_lights: int, mats: dict, col
         obj.data.materials.append(m)
     collection.objects.link(obj)
     return [obj]
+
+
+def build_benches_batch(benches: list[dict], mats: dict, collection: bpy.types.Collection) -> list[bpy.types.Object]:
+    """Place authentic dark-green wooden benches at real OpenStreetMap amenity=bench nodes."""
+    if not benches:
+        return []
+    mat_list = [mats["wood_bench"], mats["steel_dark"]]
+    bm = bmesh.new()
+
+    def _box(center: Vector, sx: float, sy: float, sz: float, mat_idx: int) -> None:
+        res = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(center) @ Matrix.Diagonal((sx, sy, sz, 1.0)))
+        _set_verts_mat(res["verts"], mat_idx)
+
+    for b in benches:
+        p = Vector((float(b["x"]), float(b["y"]), float(b["z"]) + 0.08))
+        # Seat slats & backrest
+        _box(p + Vector((0.0, 0.0, 0.44)), 1.90, 0.50, 0.07, 0)
+        _box(p + Vector((0.0, -0.22, 0.78)), 1.90, 0.07, 0.36, 0)
+        # Cast-iron side legs
+        for sx in (-0.78, 0.78):
+            _box(p + Vector((sx, 0.0, 0.22)), 0.08, 0.44, 0.44, 1)
+            _box(p + Vector((sx, -0.22, 0.60)), 0.08, 0.08, 0.40, 1)
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new("UniCal_Benches_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("UniCal_Benches", mesh)
+    for m in mat_list:
+        obj.data.materials.append(m)
+    collection.objects.link(obj)
+    print(f"[props] Built {len(benches)} real OSM benches")
+    return [obj]

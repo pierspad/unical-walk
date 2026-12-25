@@ -72,7 +72,20 @@ def build_surfaces(roads, areas, buildings, origin, axis, right, x0, y0, step, h
         if road["id"].split("_")[0] in {"w217911670", "w1171539694", "w1171539695"}:
             continue  # separate sloped and stepped meshes at the bus terminal
         line = LineString([p[:2] for p in road["points"]])
-        layers[road["kind"]].append(line.buffer(road["width"]/2, quad_segs=3))
+        kind = road["kind"]
+        surface = road.get("surface")
+        if surface == "asphalt":
+            kind = "road"
+        elif surface in {"paving_stones", "concrete", "unhewn_cobblestone"}:
+            kind = "plaza"
+        elif surface in {"ground", "unpaved", "gravel", "grass", "dirt"}:
+            kind = "green"
+        layers[kind].append(line.buffer(road["width"]/2, quad_segs=3))
+        # Only add adjacent walks explicitly tagged on the carriageway.
+        for side, sign in (("left", 1), ("right", -1)):
+            if road.get("sidewalk") in (side, "both") and road["kind"] == "road":
+                walk = line.offset_curve(sign * (road["width"]/2 + .8))
+                layers["foot"].append(walk.buffer(.8, quad_segs=3))
     for area in areas:
         if area["id"] not in {"w1182515501", "w440912259"}:
             layers[area["kind"]].append(Polygon(area["polygon"]).buffer(0))
@@ -81,19 +94,73 @@ def build_surfaces(roads, areas, buildings, origin, axis, right, x0, y0, step, h
     # leaving the area beneath elevated wings available to traffic.
     occupied = geo.union_all(solids, grid_size=.01)
     output = {}
-    for kind, lift in (("foot",.115), ("road",.075), ("parking",.065), ("court",.105),
-                       ("plaza",.09), ("water",.06), ("green",.035)):
+    visible_parking = None
+    for kind, lift in (("foot",.13), ("road",.070), ("parking",.060), ("court",.115),
+                       ("plaza",.095), ("water",.06), ("green",.035)):
         shape = geo.union_all(layers[kind], grid_size=.01)
         visible = geo.difference(shape, occupied, grid_size=.01)
+        if kind == "parking":
+            visible_parking = visible
         output[kind] = drape(visible, x0, y0, step, heights, lift)
         if kind != "green":
             occupied = geo.union(occupied, shape, grid_size=.01)
-    # Indicative bays on the mapped DeMaCS parking surface, excluding aisles.
-    markings = [strip([(u,s),(u,s+4.8)], .11)
-                for s in (776, 790, 798, 812, 821, 834)
-                for u in np.arange(69, 97, 2.55)]
-    stalls = geo.union_all(markings).intersection(geo.union_all(layers["parking"]))
-    output["lines"] = drape(stalls, x0, y0, step, heights, .105)
+
+    # Generalized automatic parking bay striping across ALL OSM parking polygons (>= 80 m2)
+    markings = []
+    if visible_parking is not None and not visible_parking.is_empty:
+        for poly in geo.get_parts(visible_parking):
+            if poly.geom_type != "Polygon" or poly.area < 80.0:
+                continue
+            mrr = poly.minimum_rotated_rectangle
+            if mrr.geom_type != "Polygon":
+                continue
+            coords = list(mrr.exterior.coords)
+            if len(coords) < 4:
+                continue
+            p0 = np.array(coords[0], dtype=float)
+            e1 = np.array(coords[1], dtype=float) - p0
+            e2 = np.array(coords[2], dtype=float) - np.array(coords[1], dtype=float)
+            l1 = float(np.linalg.norm(e1))
+            l2 = float(np.linalg.norm(e2))
+            if min(l1, l2) < 6.0 or max(l1, l2) < 10.0:
+                continue
+            if l1 >= l2:
+                u_vec, v_vec = e1 / l1, e2 / l2
+                L, W = l1, l2
+            else:
+                u_vec, v_vec = e2 / l2, e1 / l1
+                L, W = l2, l1
+            # Inset 1.2 m from bounding box perimeter; bays 4.8 m deep, 2.55 m wide, 11.5 m row pitch
+            bay_len = 4.8
+            bay_w = 2.55
+            row_pitch = 11.5
+            u_start = 1.2
+            u_end = L - 1.2
+            v_cursor = 1.2
+            row_idx = 0
+            while v_cursor + bay_len <= W - 1.2 and row_idx < 16:
+                v0 = v_cursor
+                v1 = v_cursor + bay_len
+                u_pos = u_start
+                stall_idx = 0
+                while u_pos <= u_end and stall_idx < 60:
+                    a = p0 + u_vec * u_pos + v_vec * v0
+                    b = p0 + u_vec * u_pos + v_vec * v1
+                    markings.append(LineString([a, b]).buffer(0.055, cap_style="flat"))
+                    u_pos += bay_w
+                    stall_idx += 1
+                # Next opposing row shares aisle spacing
+                v_cursor += bay_len + 1.9 if row_idx % 2 == 0 else (row_pitch - bay_len - 1.9)
+                row_idx += 1
+            # Also cap at reasonable global count so triangle budget stays fast
+            if len(markings) > 900:
+                break
+
+    if markings and visible_parking is not None:
+        stalls = geo.union_all(markings).intersection(visible_parking.buffer(-0.45))
+        output["lines"] = drape(stalls, x0, y0, step, heights, .090) if not stalls.is_empty else []
+    else:
+        output["lines"] = []
     guard = occupied.buffer(1)
     geo.prepare(guard)
     return output, guard
