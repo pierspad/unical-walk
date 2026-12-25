@@ -1,3 +1,10 @@
+# [1.11.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.10.0...v1.11.0) (2026-12-25)
+
+
+### Features
+
+* improve walking physics, integrate satellite canopy and automate campus renders ([41171d0](https://github.com/terrawalk-labs/unical-walk/commit/41171d054abd2642badb62a146845425aa739e9c))
+
 # [1.10.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.9.0...v1.10.0) (2026-12-25)
 
 
