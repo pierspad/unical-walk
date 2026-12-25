@@ -1,0 +1,8 @@
+# 1.0.0 (2026-12-25)
+
+
+### Features
+
+* add skybridges, approach ramps, Anfiteatro, WebP GLB, semantic-release, and GitHub Pages deploy ([c193288](https://github.com/pierspad/unical-walk/commit/c193288f821eea64c951793a8391fe4a8bb395d7))
+* build modular UniCal 3D pipeline for Unity, VR, and Web ([1c8ae6c](https://github.com/pierspad/unical-walk/commit/1c8ae6c2fc8f1a39bc468d833e738ef07393916a))
+* match real UniCal architecture from photos and add Omino walk + Car drive viewer ([4f2e0f5](https://github.com/pierspad/unical-walk/commit/4f2e0f5158e3f5de276411c20408b30dc01577a4))
