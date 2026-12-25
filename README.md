@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://pierspad.github.io/unical-walk/">
+  <a href="https://terrawalk-labs.github.io/unical-walk/">
     <img src="docs/assets/cta-esplora.svg" width="380" alt="ESPLORA ADESSO — Apri UniCal 3D" />
   </a>
 </p>
@@ -35,11 +35,11 @@ Controlli: **`[1]`** Omino (`WASD` / click a terra / `V` 1ª–3ª persona) · *
 
 ## Flusso completo (dal telefono al 3D)
 
-1. **Stampa il kit A4 al 100%** → [`data/calibration/print_kit_a4/A4_unical_print_kit_ALL.pdf`](data/calibration/print_kit_a4/A4_unical_print_kit_ALL.pdf) (1 scacchiera `9×6` da `25 mm` + 8 AprilTag `tag36h11` da `160 mm`).
+1. **Stampa il kit A4 al 100%** → [`data/calibration/print_kit_a4/A4_unical_print_kit_ALL.pdf`](data/calibration/print_kit_a4/A4_unical_print_kit_ALL.pdf) (1 **ChArUco `10×7`** con marker `4x4_50` da `19 mm` + 8 AprilTag `tag36h11` da `160 mm`).
 2. **Acquisisci con [OrbisCam](https://github.com/terrawalk-labs/orbiscam):** calibrazione una tantum, foto sferiche 360° per Google Maps e video + sensori + audio per il 3D.
 3. **Installa dipendenze Arch/CachyOS:** `./pipeline/setup_arch_deps.sh` (COLMAP `BUILD_CUDA=OFF` + OpenMVS headless).
 4. **Esegui la pipeline numerata:** [`pipeline/README.md`](pipeline/README.md) (`00` audit hardware → `01` dataset → `02` keyframe → `03` calibrazione → `04` AprilTag → `05` COLMAP → `06` OpenMVS → `07` allineamento → `08` GLB → `09` report → `10` Google Maps 360°).
-5. **Controlla le 21 zone:** [`data/ground_truth/ground_level_checks.json`](data/ground_truth/ground_level_checks.json) e la [GUI pubblica](https://pierspad.github.io/unical-walk/survey.html).
+5. **Controlla le 21 zone:** [`data/ground_truth/ground_level_checks.json`](data/ground_truth/ground_level_checks.json) e la [GUI pubblica](https://terrawalk-labs.github.io/unical-walk/survey.html).
 
 ## Docs
 

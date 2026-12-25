@@ -21,14 +21,19 @@ for arg in "$@"; do
 done
 
 if [[ ! -f "exports/web/unical_campus.glb" || ! -f "web/public/models/unical_campus.glb" || "$REBUILD" -eq 1 ]]; then
-  echo ">>> [1/3] Analisi foto di riferimento..."
+  echo ">>> [1/4] Analisi foto di riferimento..."
   .venv/bin/python3 tools/analyze_photos.py
-  echo ">>> [2/3] Pipeline Blender + Export Unity/Web + QA..."
+  echo ">>> [2/4] Pipeline Blender + Export Unity/Web + QA..."
   if [[ "$RENDER" -eq 1 ]]; then
     .venv/bin/python3 tools/build_all.py --skip-fetch
   else
     .venv/bin/python3 tools/build_all.py --skip-fetch --no-render
   fi
+  echo ">>> [3/4] Generazione dati Mappa Dati & GUI Rilievi..."
+  .venv/bin/python3 tools/survey_campus.py || true
+  .venv/bin/python3 tools/build_survey_data.py
+  echo ">>> [4/4] Build statico web + GUI..."
+  (cd web && npm run build)
 fi
 
 if [[ ! -d "web/node_modules/three-mesh-bvh" || ! -d "web/node_modules/vite" ]]; then
@@ -36,16 +41,23 @@ if [[ ! -d "web/node_modules/three-mesh-bvh" || ! -d "web/node_modules/vite" ]];
   (cd web && npm install --no-audit --no-fund)
 fi
 
-echo ""
-echo "=========================================================="
-echo "  UniCal Walk pronto!"
-echo "  Apri nel browser:  http://localhost:5173"
-echo "  Tasti rapidi:      [1] Omino   [2] Auto   [3] Orbita"
-echo "                     WASD muovi · Shift sprint/boost"
-echo "                     Click a terra (Omino) · Click minimappa 3D"
-echo "  Per ricostruire:   ./0_start.sh --rebuild"
-echo "=========================================================="
-echo ""
+if [[ ! -f "web/public/survey/survey_data.json" ]]; then
+  .venv/bin/python3 tools/build_survey_data.py
+fi
+
+if [[ ! -f "web/dist/survey.html" ]]; then
+  echo ">>> Build iniziale GUI Rilievi..."
+  (cd web && npm run build)
+fi
+
+echo "http://127.0.0.1:5173/unical-walk/"
+
+.venv/bin/python3 tools/survey_server.py 5174 >/dev/null 2>&1 &
+SURVEY_PID=$!
+cleanup() {
+  kill "$SURVEY_PID" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
 
 cd web
-exec npm run dev -- --host 127.0.0.1 --port 5173
+./node_modules/.bin/vite --host 127.0.0.1 --port 5173 --logLevel silent --clearScreen false >/dev/null 2>&1

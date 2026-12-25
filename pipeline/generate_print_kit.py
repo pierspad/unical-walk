@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate exact-millimetre A4 printable calibration & AprilTag kit (300 DPI PDF + PNG + SVG).
+"""Generate exact-millimetre A4 printable calibration (ChArUco) & AprilTag kit (300 DPI PDF + PNG).
 
 Outputs to: data/calibration/print_kit_a4/
-  - A4_00_checkerboard_9x6_25mm.pdf / .png / .svg  (A4 Landscape 297x210 mm, 25 mm squares)
-  - A4_01_apriltag_id00.pdf / .png ... A4_08_apriltag_id07.pdf / .png  (A4 Portrait, 160 mm tag36h11)
-  - A4_unical_print_kit_ALL.pdf  (combined 9-page PDF ready to print at 100% scale!)
+  - A4_00_charuco_9x6_25mm.pdf / .png          (A4 Landscape 297x210 mm, 10x7 = 9x6 inner corners, 25 mm sq, 19 mm DICT_4X4_50 markers)
+  - A4_01_apriltag_id00.pdf / .png ... id07    (A4 Portrait, 160 mm tag36h11)
+  - A4_unical_print_kit_ALL.pdf                (combined 9-page PDF ready to print at 100% scale!)
 """
 from __future__ import annotations
 
@@ -56,10 +56,14 @@ def draw_scale_bar(draw: ImageDraw.ImageDraw, x_mm: float, y_mm: float, font) ->
     draw.text((x1 + mm(4), y - mm(2.8)), "50 mm — controlla col righello", fill=(30, 30, 30), font=font)
 
 
-def generate_checkerboard_a4(cols: int = 9, rows: int = 6, square_mm: float = 25.0) -> Image.Image:
+def generate_charuco_a4(
+    sq_x: int = 10,
+    sq_y: int = 7,
+    square_mm: float = 25.0,
+    marker_mm: float = 19.0,
+) -> Image.Image:
     # A4 Landscape: 297 x 210 mm
     page_w_mm, page_h_mm = 297.0, 210.0
-    sq_x, sq_y = cols + 1, rows + 1
     board_w_mm = sq_x * square_mm
     board_h_mm = sq_y * square_mm
     ox_mm = (page_w_mm - board_w_mm) / 2.0
@@ -67,8 +71,18 @@ def generate_checkerboard_a4(cols: int = 9, rows: int = 6, square_mm: float = 25
 
     im = Image.new("RGB", (mm(page_w_mm), mm(page_h_mm)), (255, 255, 255))
     draw = ImageDraw.Draw(im)
-    f_title = load_font(12, bold=True)
+    f_title = load_font(11, bold=True)
     f_small = load_font(9, bold=False)
+
+    aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+    board = cv2.aruco.CharucoBoard(
+        (sq_x, sq_y),
+        square_mm / 1000.0,
+        marker_mm / 1000.0,
+        aruco_dict,
+    )
+    board_img = board.generateImage((mm(board_w_mm), mm(board_h_mm)), marginSize=0, borderBits=1)
+    board_pil = Image.fromarray(board_img).convert("RGB")
 
     # Outer crop guide
     draw.rectangle(
@@ -76,47 +90,18 @@ def generate_checkerboard_a4(cols: int = 9, rows: int = 6, square_mm: float = 25
         outline=(180, 180, 180),
         width=max(2, mm(0.25)),
     )
-    for r in range(sq_y):
-        for c in range(sq_x):
-            if (r + c) % 2 == 0:
-                draw.rectangle(
-                    [
-                        mm(ox_mm + c * square_mm),
-                        mm(oy_mm + r * square_mm),
-                        mm(ox_mm + (c + 1) * square_mm),
-                        mm(oy_mm + (r + 1) * square_mm),
-                    ],
-                    fill=(0, 0, 0),
-                )
+    im.paste(board_pil, (mm(ox_mm), mm(oy_mm)))
 
     draw.text(
         (mm(ox_mm), mm(oy_mm + board_h_mm + 5.5)),
-        f"STAMPA AL 100% (NO ADATTA ALLA PAGINA) · Scacchiera {cols}×{rows} angoli interni · quadrati {square_mm:.0f} mm",
+        f"STAMPA AL 100% (NO ADATTA ALLA PAGINA) · ChArUco {sq_x}×{sq_y} ({sq_x - 1}×{sq_y - 1} angoli) · quadrati {square_mm:.0f} mm · marker 4x4_50 {marker_mm:.0f} mm",
         fill=(0, 0, 0),
         font=f_title,
     )
     draw_scale_bar(draw, ox_mm, oy_mm + board_h_mm + 14.5, f_small)
 
-    # Save exact-mm SVG as well
-    rects = []
-    for r in range(sq_y):
-        for c in range(sq_x):
-            if (r + c) % 2 == 0:
-                x = ox_mm + c * square_mm
-                y = oy_mm + r * square_mm
-                rects.append(f'  <rect x="{x:.2f}mm" y="{y:.2f}mm" width="{square_mm:.2f}mm" height="{square_mm:.2f}mm" fill="#000"/>')
-    svg = "\n".join([
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{page_w_mm}mm" height="{page_h_mm}mm" viewBox="0 0 {page_w_mm} {page_h_mm}">',
-        '  <rect width="100%" height="100%" fill="#fff"/>',
-        *rects,
-        f'  <text x="{ox_mm:.2f}" y="{oy_mm + board_h_mm + 9:.2f}" font-family="sans-serif" font-size="4.2" font-weight="bold">STAMPA AL 100% (NO ADATTA) · {cols}x{rows} angoli interni · quadrati {square_mm:.0f} mm</text>',
-        f'  <line x1="{ox_mm:.2f}" y1="{oy_mm + board_h_mm + 14.5:.2f}" x2="{ox_mm + 50:.2f}" y2="{oy_mm + board_h_mm + 14.5:.2f}" stroke="#000" stroke-width="0.8"/>',
-        f'  <text x="{ox_mm + 54:.2f}" y="{oy_mm + board_h_mm + 15.8:.2f}" font-family="sans-serif" font-size="3.4">50 mm</text>',
-        "</svg>",
-    ])
-    (OUT_DIR / "A4_00_checkerboard_9x6_25mm.svg").write_text(svg, encoding="utf-8")
-    im.save(OUT_DIR / "A4_00_checkerboard_9x6_25mm.png", dpi=(DPI, DPI))
-    im.save(OUT_DIR / "A4_00_checkerboard_9x6_25mm.pdf", "PDF", resolution=DPI)
+    im.save(OUT_DIR / "A4_00_charuco_9x6_25mm.png", dpi=(DPI, DPI))
+    im.save(OUT_DIR / "A4_00_charuco_9x6_25mm.pdf", "PDF", resolution=DPI)
     return im
 
 
@@ -164,14 +149,18 @@ def generate_apriltag_a4(tag_id: int, tag_mm: float = 160.0) -> Image.Image:
 
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    # Remove superseded plain checkerboard A4 files if present
+    for old in ("A4_00_checkerboard_9x6_25mm.pdf", "A4_00_checkerboard_9x6_25mm.png", "A4_00_checkerboard_9x6_25mm.svg"):
+        (OUT_DIR / old).unlink(missing_ok=True)
+
     pages: list[Image.Image] = []
-    pages.append(generate_checkerboard_a4(cols=9, rows=6, square_mm=25.0))
+    pages.append(generate_charuco_a4(sq_x=10, sq_y=7, square_mm=25.0, marker_mm=19.0))
     for tid in range(8):
         pages.append(generate_apriltag_a4(tid, tag_mm=160.0))
 
     combined = OUT_DIR / "A4_unical_print_kit_ALL.pdf"
     pages[0].save(combined, "PDF", resolution=DPI, save_all=True, append_images=pages[1:])
-    print(f"[print-kit] Generated {len(pages)} A4 sheets (300 DPI) -> {OUT_DIR.relative_to(ROOT)}")
+    print(f"[print-kit] Generated {len(pages)} A4 sheets (ChArUco + 8 AprilTags @ 300 DPI) -> {OUT_DIR.relative_to(ROOT)}")
     print(f"[print-kit] Combined PDF: {combined.relative_to(ROOT)} ({combined.stat().st_size / 1024:.0f} KB)")
     return 0
 
