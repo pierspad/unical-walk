@@ -429,6 +429,17 @@ def main() -> int:
         dlen = math.hypot(dx, dy) or 1.0
         car_heading_b = (dx / dlen, dy / dlen)
 
+    # Add dedicated "Ponte Coperto (Sotto)" preset directly on the lower covered vehicular/pedestrian deck!
+    if p_mid["deck_z"] - float(bridge["lower_height_m"]) > p_mid["ground_z"] - 0.1:
+        lower_z = p_mid["deck_z"] - float(bridge["lower_height_m"])
+        cam_specs["bridge_covered"] = (
+            "Ponte Coperto (Sotto)",
+            (p_mid["x"], p_mid["y"], lower_z + 1.85),
+            (p_q3["x"], p_q3["y"], lower_z + 1.85),
+            24.0,
+            "walk",
+        )
+
     # Add "Dentro Cubo" preset right outside an enterable Cubo's open doorway!
     if enterable_meta:
         em0 = enterable_meta[len(enterable_meta) // 2]
@@ -485,6 +496,10 @@ def main() -> int:
         "spawns": {
             "omino": {
                 "pos": blender_to_gltf((p_south["x"], p_south["y"], p_south["deck_z"] + 0.15)),
+                "heading": [round(float(axis.x), 4), 0.0, round(float(-axis.y), 4)],
+            },
+            "omino_covered": {
+                "pos": blender_to_gltf((p_mid["x"], p_mid["y"], p_mid["deck_z"] - float(bridge["lower_height_m"]) + 0.15)),
                 "heading": [round(float(axis.x), 4), 0.0, round(float(-axis.y), 4)],
             },
             "car": {

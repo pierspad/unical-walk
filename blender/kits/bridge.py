@@ -141,7 +141,7 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
                 _add_oriented_box(bm, mid + l_off + up * 0.80, fwd3, right, up, 0.14, 0.58, 0.12, 7)
 
         g_min = min(p0["ground_z"], p1["ground_z"])
-        if mid.z - lower_drop > g_min + 0.6:
+        if mid.z - lower_drop > g_min - 0.25:
             lm0 = c0 - up * lower_drop
             lm1 = c1 - up * lower_drop
             lmid = (lm0 + lm1) * 0.5

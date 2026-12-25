@@ -7312,6 +7312,18 @@
         -0.9935
       ]
     },
+    "omino_covered": {
+      "pos": [
+        5.37,
+        35.66,
+        0.42
+      ],
+      "heading": [
+        -0.1134,
+        0.0,
+        -0.9935
+      ]
+    },
     "car": {
       "pos": [
         -124.77,
@@ -7344,14 +7356,14 @@
     "z_max": 1060.0
   },
   "totals": {
-    "vertices": 145644,
-    "triangles": 223307,
+    "vertices": 145884,
+    "triangles": 223667,
     "buildings": 380,
     "cubi": 99,
     "landmarks": 4,
     "context": 277,
     "trees": 650,
-    "web_glb_mb": 13.428
+    "web_glb_mb": 13.452
   },
   "zones": {
     "terrain": {
@@ -7378,11 +7390,11 @@
       "objects": [
         "Ponte_Pietro_Bucci"
       ],
-      "vertices": 22376,
-      "triangles": 33744,
+      "vertices": 22616,
+      "triangles": 34104,
       "collider": true,
       "unity_glb": "exports/unity/unical_bridge.glb",
-      "size_mb": 11.268
+      "size_mb": 11.292
     },
     "cubi": {
       "objects": [
@@ -7511,6 +7523,21 @@
         0.42
       ],
       "mode": "orbit"
+    },
+    {
+      "id": "bridge_covered",
+      "label": "Ponte Coperto (Sotto)",
+      "pos": [
+        5.37,
+        37.36,
+        0.42
+      ],
+      "target": [
+        -34.44,
+        37.36,
+        -348.28
+      ],
+      "mode": "walk"
     },
     {
       "id": "inside_cubo",

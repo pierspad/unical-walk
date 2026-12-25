@@ -22,6 +22,8 @@ const carSpeedEl = document.querySelector("#car-speed");
 const ominoControls = document.querySelector("#omino-controls");
 const viewLabelEl = document.querySelector("#view-label");
 const toggleFpvBtn = document.querySelector("#toggle-fpv");
+const deckUpperBtn = document.querySelector("#deck-upper");
+const deckLowerBtn = document.querySelector("#deck-lower");
 const resetSpawnBtn = document.querySelector("#reset-spawn");
 const statTris = document.querySelector("#stat-tris");
 const statFps = document.querySelector("#stat-fps");
@@ -310,6 +312,45 @@ const carState = {
   camYawOffset: 0,
 };
 
+let currentDeck = "upper"; // 'upper' (Ponte Scoperto) | 'lower' (Ponte Coperto)
+function setDeckLevel(level) {
+  currentDeck = level;
+  deckUpperBtn?.classList.toggle("active", level === "upper");
+  deckLowerBtn?.classList.toggle("active", level === "lower");
+  const isCar = mode === "car";
+  const targetPos = isCar ? carState.pos : ominoState.pos;
+  const fallback = level === "lower" ? manifest?.spawns?.omino_covered : manifest?.spawns?.omino;
+  // Move strictly below upper deck when switching to 'lower' so raycast hits the covered deck!
+  const probeY = level === "lower" ? targetPos.y - 1.2 : targetPos.y + 18.0;
+  let gy = groundHeightAt(targetPos.x, targetPos.z, probeY);
+  if (gy === null || (level === "lower" && Math.abs(gy - targetPos.y) < 1.0)) {
+    // Fallback to center covered bridge spawn if user isn't currently on the bridge spine
+    if (fallback) {
+      targetPos.set(fallback.pos[0], fallback.pos[1], fallback.pos[2]);
+      const yaw = Math.atan2(fallback.heading[0], fallback.heading[2]);
+      if (isCar) carState.yaw = yaw;
+      else {
+        ominoState.yaw = yaw;
+        ominoState.camYaw = yaw + Math.PI;
+      }
+      refreshShadow(targetPos, true);
+      return;
+    }
+  } else {
+    targetPos.y = gy + 0.05;
+  }
+  if (!isCar) {
+    ominoState.velY = 0;
+    ominoState.grounded = true;
+    ominoState.targetWalk = null;
+  } else {
+    carState.speed = 0;
+  }
+  refreshShadow(targetPos, true);
+}
+deckUpperBtn?.addEventListener("click", () => setDeckLevel("upper"));
+deckLowerBtn?.addEventListener("click", () => setDeckLevel("lower"));
+
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
   keys.add(e.code);
@@ -317,6 +358,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "Digit2") setMode("car");
   if (e.code === "Digit3") setMode("orbit");
   if (e.code === "KeyV" && mode === "omino") toggleFpv();
+  if (e.code === "KeyL") setDeckLevel(currentDeck === "upper" ? "lower" : "upper");
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
@@ -659,7 +701,12 @@ const ZONE_LABELS = {
 
 function goToPreset(p) {
   if (p.mode === "walk") {
-    const gy = groundHeightAt(p.pos[0], p.pos[2], p.pos[1] + 20) ?? p.pos[1];
+    // Raycast from just above preset eye/target height so 'Ponte Coperto (Sotto)' stays on the LOWER deck!
+    const isCovered = p.id === "bridge_covered";
+    currentDeck = isCovered ? "lower" : "upper";
+    deckUpperBtn?.classList.toggle("active", !isCovered);
+    deckLowerBtn?.classList.toggle("active", isCovered);
+    const gy = groundHeightAt(p.pos[0], p.pos[2], p.pos[1] + 1.2) ?? p.pos[1];
     ominoState.pos.set(p.pos[0], gy, p.pos[2]);
     const dx = p.target[0] - p.pos[0];
     const dz = p.target[2] - p.pos[2];
@@ -820,8 +867,9 @@ function updateOmino(dt) {
     }
   }
 
-  // Gravity & surface snap (bridge + roads + terrain!)
-  const gy = groundHeightAt(ominoState.pos.x, ominoState.pos.z, ominoState.pos.y + 4.5);
+  // Gravity & surface snap — cast strictly from just above waist/head (+2.4 m) so walking UNDER Ponte Bucci
+  // on the covered lower deck NEVER snaps you back up onto the upper deck roof!
+  const gy = groundHeightAt(ominoState.pos.x, ominoState.pos.z, ominoState.pos.y + 2.4);
   if (keys.has("Space") && ominoState.grounded) {
     ominoState.velY = 6.2;
     ominoState.grounded = false;
@@ -868,6 +916,10 @@ function updateOmino(dt) {
       Math.cos(ominoState.camYaw) * Math.cos(ominoState.camPitch) * ominoState.camDist
     );
     camera.position.lerp(lookTarget.clone().add(offset), Math.min(1, dt * 10));
+    if (currentDeck === "lower") {
+      // Keep 3rd-person camera comfortably under the upper bridge soffit on Ponte Coperto
+      camera.position.y = Math.min(camera.position.y, ominoState.pos.y + 3.15);
+    }
     camera.lookAt(lookTarget);
   }
   if (markerRing.visible) {
@@ -908,10 +960,10 @@ function updateCar(dt) {
     carState.speed *= 0.35;
   }
 
-  // Dual-axle raycast to hug hills smoothly!
-  const yCenter = groundHeightAt(carState.pos.x, carState.pos.z, carState.pos.y + 8.0);
-  const yFront = groundHeightAt(carState.pos.x + fx * 1.4, carState.pos.z + fz * 1.4, carState.pos.y + 8.0);
-  const yRear = groundHeightAt(carState.pos.x - fx * 1.4, carState.pos.z - fz * 1.4, carState.pos.y + 8.0);
+  // Dual-axle raycast strictly from car roof height (+2.4 m) so driving UNDER Ponte Bucci stays below!
+  const yCenter = groundHeightAt(carState.pos.x, carState.pos.z, carState.pos.y + 2.4);
+  const yFront = groundHeightAt(carState.pos.x + fx * 1.4, carState.pos.z + fz * 1.4, carState.pos.y + 2.4);
+  const yRear = groundHeightAt(carState.pos.x - fx * 1.4, carState.pos.z - fz * 1.4, carState.pos.y + 2.4);
   if (yCenter !== null) carState.pos.y = THREE.MathUtils.lerp(carState.pos.y, yCenter, Math.min(1, dt * 16));
   if (yFront !== null && yRear !== null) {
     const targetPitch = -Math.atan2(yFront - yRear, 2.8);
@@ -929,6 +981,9 @@ function updateCar(dt) {
   const camYaw = carState.yaw + carState.camYawOffset;
   const backPos = new THREE.Vector3(carState.pos.x - Math.sin(camYaw) * 11.5, carState.pos.y + 4.8, carState.pos.z - Math.cos(camYaw) * 11.5);
   camera.position.lerp(backPos, Math.min(1, dt * 7.5));
+  if (currentDeck === "lower") {
+    camera.position.y = Math.min(camera.position.y, carState.pos.y + 3.15);
+  }
   camera.lookAt(carState.pos.x + fx * 4.0, carState.pos.y + 1.5, carState.pos.z + fz * 4.0);
   refreshShadow(carState.pos);
 }
