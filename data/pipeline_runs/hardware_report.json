@@ -1,0 +1,111 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-25T15:46:41.761664+00:00",
+  "classification": "observed",
+  "os": {
+    "name": "CachyOS",
+    "id": "cachyos",
+    "id_like": "arch",
+    "kernel": "7.4.0-3-cachyos",
+    "arch": "x86_64"
+  },
+  "cpu": {
+    "model": "AMD Ryzen 7 5800X 8-Core Processor",
+    "logical_threads": 16,
+    "physical_cores": 8
+  },
+  "memory": {
+    "total_gib": 31.26,
+    "available_gib": 21.23,
+    "swap_gib": 31.26
+  },
+  "gpu": {
+    "devices": [
+      "2d:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Navi 32 [Radeon RX 7700 XT / 7800 XT] (rev c8)"
+    ],
+    "vulkan_devices": [
+      "AMD Radeon RX 7800 XT (RADV NAVI32)"
+    ],
+    "vulkan_api_versions": [
+      "1.4.363"
+    ],
+    "has_cuda": false,
+    "has_amd": true,
+    "has_rocm": true,
+    "nvidia_smi": null,
+    "rocm_available": true,
+    "recommended_backend": "AMD OpenGL/Vulkan + CPU multicore (COLMAP/GLOMAP CPU-SIFT o OpenGL-SIFT + OpenMVS CPU; no CUDA)"
+  },
+  "disk": {
+    "path": "/home/ribben/Desktop/pierspad/github/unical-walk",
+    "total_gib": 927.4,
+    "used_gib": 673.2,
+    "free_gib": 245.0
+  },
+  "cli_tools": {
+    "python3": "/usr/bin/python3",
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "ffprobe": "/usr/bin/ffprobe",
+    "exiftool": "/usr/bin/vendor_perl/exiftool",
+    "blender": "/usr/bin/blender",
+    "adb": "/usr/bin/adb",
+    "scrcpy": null,
+    "node": "/usr/bin/node",
+    "npm": "/usr/bin/npm",
+    "colmap": null,
+    "glomap": null,
+    "DensifyPointCloud": null,
+    "ReconstructMesh": null,
+    "RefineMesh": null,
+    "TextureMesh": null,
+    "InterfaceCOLMAP": null,
+    "hugin": "/usr/bin/hugin",
+    "alicevision_photogrammetry": null,
+    "meshroom": null,
+    "paru": "/usr/bin/paru",
+    "yay": null,
+    "pacman": "/usr/bin/pacman"
+  },
+  "python_packages": {
+    "numpy": "2.5.5",
+    "PIL": "13.0.0",
+    "shapely": "2.2.0",
+    "requests": "2.34.2",
+    "cv2": "5.1.0",
+    "scipy": "1.18.1",
+    "open3d": null,
+    "trimesh": "5.2.6",
+    "pygltflib": null,
+    "pupil_apriltags": null,
+    "apriltag": null,
+    "pycolmap": null,
+    "torch": null
+  },
+  "recommendations": {
+    "photogrammetry_ready": false,
+    "missing_core_cli": [
+      "colmap",
+      "DensifyPointCloud",
+      "ReconstructMesh",
+      "TextureMesh"
+    ],
+    "missing_core_py": [
+      "pupil_apriltags",
+      "open3d"
+    ],
+    "recommended_stack": [
+      "COLMAP (SIFT CPU/OpenGL) + opzionale GLOMAP per Sparse SfM",
+      "OpenMVS (CPU multicore su 16 thread Ryzen) per Dense Cloud + Mesh + Texture",
+      "OpenCV (calibrazione scacchiera + blur metric + undistort)",
+      "pupil-apriltags (rilevamento tag36h11 per scala metrica)",
+      "Blender 5.x headless (decimazione LOD, bake texture, export GLB Three.js)"
+    ],
+    "amd_caveat": true,
+    "install_notes": [
+      "COLMAP (con supporto OpenGL/CPU, NO CUDA): paru -S colmap   (oppure build da sorgente con -DCUDA_ENABLED=OFF)",
+      "GLOMAP (mapper globale veloce su CPU, opzionale): paru -S glomap",
+      "OpenMVS (ricostruzione densa/mesh/texture CPU): paru -S openmvs",
+      "Pacchetti Python in .venv: .venv/bin/pip install opencv-python-headless scipy pupil-apriltags open3d trimesh"
+    ]
+  }
+}

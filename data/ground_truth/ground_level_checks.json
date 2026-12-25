@@ -1,0 +1,623 @@
+{
+  "schema_version": "1.0.0",
+  "updated_at": "2026-12-25",
+  "note": "Single source of truth for all 21 UniCal campus ground-level checks. Coordinates come strictly from verified OpenStreetMap entities (data/raw/osm_unical.json) and ground-truth probes (data/ground_truth/unical_measurements.json). Facts are split into observed vs estimated.",
+  "zones": [
+    {
+      "id": "south_pensiline",
+      "name": "Pensiline & Terminal Bus",
+      "sector": "south",
+      "catalog_key": "03_south_entrance_flags",
+      "lat": 39.355964,
+      "lon": 16.227326,
+      "alt_m": 218.5,
+      "dist_m": 120,
+      "heading_deg": 330,
+      "tilt_deg": 62,
+      "osm_refs": ["n8023240127"],
+      "base_score": 84,
+      "check_status": "verified",
+      "capture_priority": "P2",
+      "summary": "Terminal autobus con pensiline blu, chiosco biglietti, strisce pedonali, scalinata verso piazza sud e prato UNICAL.",
+      "observed": [
+        "Quota piazzale rilevata ~218.5 m s.l.m. (unical_measurements.json)",
+        "Geometria pensiline e fermate verificata su foto e Street View",
+        "Percorso pedonale verso piazza sud presente in OSM e testato"
+      ],
+      "estimated": [
+        "Posizione esatta di tornelli, pali fermata e arredi minuti",
+        "Raccordo quota lato est del terminal verso via P. Bucci"
+      ],
+      "missing": [
+        "Conferma posizione esatta tornelli/pali fermata bus",
+        "Video breve del lato est del terminal e rampa verso via P. Bucci",
+        "Foto ravvicinata segnaletica orizzontale e verticali bus"
+      ]
+    },
+    {
+      "id": "south_plaza",
+      "name": "Piazza Ingresso Sud & 0B/0C",
+      "sector": "south",
+      "catalog_key": "03_south_entrance_flags",
+      "lat": 39.356250,
+      "lon": 16.227065,
+      "alt_m": 219.5,
+      "dist_m": 105,
+      "heading_deg": 164,
+      "tilt_deg": 58,
+      "osm_refs": ["w1279347773"],
+      "base_score": 76,
+      "check_status": "verified",
+      "capture_priority": "P2",
+      "summary": "Angolo 0B verso il terminal, piazza circolare sud, aiuola centrale, bacheche e percorso curvo inferiore.",
+      "observed": [
+        "Street View da angolo 0B (heading 164°) mostra percorso curvo inferiore, bordo aiuole e piazzale rialzato",
+        "Quota piazza sud rilevata ~219.5 m s.l.m. (unical_measurements.json)",
+        "Bacheche visibili sul lato ovest in Street View"
+      ],
+      "estimated": [
+        "Continuazione del percorso sotto il ponte stimata da pendenze e luce libera",
+        "Dettaglio esatto raccordo rampa bandiere e marciapiedi laterali"
+      ],
+      "missing": [
+        "Foto ravvicinate imbocco Ponte Coperto lato 0B/0C",
+        "Quota precisa raccordo rampa bandiere e marciapiedi laterali",
+        "1 foto sferica 360° al centro della piazza sud"
+      ]
+    },
+    {
+      "id": "southern_arcade",
+      "name": "Sottopasso / Arcade Sud & Via Bucci",
+      "sector": "south",
+      "catalog_key": "03_south_entrance_flags",
+      "lat": 39.353175,
+      "lon": 16.228245,
+      "alt_m": 216.0,
+      "dist_m": 95,
+      "heading_deg": 20,
+      "tilt_deg": 65,
+      "osm_refs": ["w440912260", "w1159179710", "w1159179717"],
+      "base_score": 62,
+      "check_status": "partial",
+      "capture_priority": "P1",
+      "summary": "Portico meridionale su Via Pietro Bucci con passaggio rettilineo e percorsi retrostanti collegati al campus.",
+      "observed": [
+        "Street View (heading 20°) conferma spazio aperto sopra il percorso rettilineo",
+        "Percorsi arcade e curvo verificati con test automatici routes.mjs"
+      ],
+      "estimated": [
+        "Luce libera e passaggi posteriori basati su layer relativi OSM e stime metriche",
+        "Altezza pilastri e spessore solette dell'arcade"
+      ],
+      "missing": [
+        "Misurazione metrica luce libera e larghezza passaggio posteriore",
+        "Video camminando lungo l'intero sottopasso fino al raccordo curvo",
+        "Foto della pavimentazione e delle intersezioni laterali"
+      ]
+    },
+    {
+      "id": "court_1b",
+      "name": "Terrazza & Scala Cubo 1B",
+      "sector": "bridge",
+      "catalog_key": "05_cubi_facades",
+      "lat": 39.356786,
+      "lon": 16.227250,
+      "alt_m": 217.0,
+      "dist_m": 75,
+      "heading_deg": 350,
+      "tilt_deg": 65,
+      "osm_refs": ["w1279347774", "w1159680955", "w1174294889"],
+      "base_score": 64,
+      "check_status": "verified",
+      "capture_priority": "P2",
+      "summary": "Terrazza e scala laterale del Cubo 1B verso la piazza e l'asse inferiore 2B.",
+      "observed": [
+        "Street View (heading 350°) mostra apertura scala, parapetto e lampioni doppi",
+        "Le way OSM 1159680955 e 1174294889 forniscono il numero di gradini"
+      ],
+      "estimated": [
+        "Distribuzione uniforme dei gradini sulle rampe mappate",
+        "Altezza esatta del parapetto e geometria della rampa inferiore verso 2B"
+      ],
+      "missing": [
+        "Misura reale alzata/pedata gradini e altezza parapetto",
+        "Foto porte e ingressi ai cortili interni 1B/2B"
+      ]
+    },
+    {
+      "id": "entrance_3b",
+      "name": "Ingresso 3B & Imbocco Ponte Scoperto",
+      "sector": "bridge",
+      "catalog_key": "04_bridge_deck_top",
+      "lat": 39.356985,
+      "lon": 16.226903,
+      "alt_m": 221.0,
+      "dist_m": 85,
+      "heading_deg": 353,
+      "tilt_deg": 62,
+      "osm_refs": ["w1279347776"],
+      "base_score": 60,
+      "check_status": "partial",
+      "capture_priority": "P1",
+      "summary": "Snodo d'accesso sud del Ponte Pietro Bucci scoperto all'altezza del Cubo 3B.",
+      "observed": [
+        "Street View (heading 353°) mostra vista longitudinale del ponte scoperto",
+        "Passerella lobby3B testata in routes.mjs a quota superiore"
+      ],
+      "estimated": [
+        "Non è ancora verificata a terra la continuità del percorso al piano inferiore sotto 3B",
+        "Dettaglio soglie, porte d'ingresso e infissi 3B"
+      ],
+      "missing": [
+        "Video ingresso da ponte scoperto dentro atrio 3B con marker AprilTag",
+        "Foto del collegamento verticale tra livello 3B scoperto e livello strada",
+        "Misura larghezza utile passerella laterale verso Cubo 3B"
+      ]
+    },
+    {
+      "id": "polifunzionale",
+      "name": "Polifunzionale & Sottopassi Est",
+      "sector": "east",
+      "catalog_key": "07_polifunzionale_concrete",
+      "lat": 39.355896,
+      "lon": 16.230209,
+      "alt_m": 216.0,
+      "dist_m": 130,
+      "heading_deg": 210,
+      "tilt_deg": 62,
+      "osm_refs": ["w259932481", "w259932482", "w259932485", "w340920776"],
+      "base_score": 50,
+      "check_status": "partial",
+      "capture_priority": "P1",
+      "summary": "Complesso del Polifunzionale a est con cemento a vista, fasce rosse, pilotis e passaggi pedonali coperti.",
+      "observed": [
+        "4 foto reali di riferimento disponibili (cemento a vista, fasce rosse, pilotis, rampe)",
+        "Attraversamento way 340920776 verificato geometricamente in QA e routes.mjs"
+      ],
+      "estimated": [
+        "Altezze esatte pilotis, spessori solai e pendenza rampe",
+        "Volumi completi dei corpi secondari (w259932482, w259932485)"
+      ],
+      "missing": [
+        "Video giro completo esterno e sotto i pilotis con calibrazione fotocamera",
+        "Screenshot Earth zenitale per quote rampe e coperture",
+        "Misura luce libera sottopassi e larghezza parcheggi P1/P2"
+      ]
+    },
+    {
+      "id": "orto_botanico_cnr",
+      "name": "Orto Botanico, Capannoni C–L & CNR",
+      "sector": "east",
+      "catalog_key": "12_ground_materials_signage",
+      "lat": 39.357381,
+      "lon": 16.231764,
+      "alt_m": 212.0,
+      "dist_m": 180,
+      "heading_deg": 250,
+      "tilt_deg": 58,
+      "osm_refs": ["w1043838452", "w394181094", "w859615491", "w1043687925"],
+      "base_score": 18,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P2",
+      "summary": "Area est dedicata a Orto Botanico, serre/capannoni C–L ed edificio CNR: attualmente solo volumi di contesto OSM.",
+      "observed": [
+        "Impronte planimetriche presenti nell'estratto OSM locale"
+      ],
+      "estimated": [
+        "Altezze edifici, colori facciate, recinzioni e tipologie coperture",
+        "Sentieri interni e vegetazione dell'Orto Botanico"
+      ],
+      "missing": [
+        "Video stradale lungo il perimetro dei capannoni C–L e ingresso CNR",
+        "Foto ingresso e sentieri principali dell'Orto Botanico",
+        "2–3 foto sferiche 360° per Google Maps e contesto 3D"
+      ]
+    },
+    {
+      "id": "centro_residenziale_mensa",
+      "name": "Centro Residenziale, Mensa & Aula U. Caldora",
+      "sector": "west",
+      "catalog_key": "11_mensa_services",
+      "lat": 39.355563,
+      "lon": 16.225208,
+      "alt_m": 226.0,
+      "dist_m": 160,
+      "heading_deg": 120,
+      "tilt_deg": 58,
+      "osm_refs": ["w27836373", "w27836347"],
+      "base_score": 20,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P1",
+      "summary": "Polo ovest sud: mensa del Centro Residenziale, uffici, bar e Aula U. Caldora; mancano foto ravvicinate a terra.",
+      "observed": [
+        "Posizione e impronte verificate da OSM (w27836373, w27836347)"
+      ],
+      "estimated": [
+        "Altezze, pensiline esterne, gradonate d'accesso e finiture di facciata",
+        "Collegamenti pedonali verso Piazza Ingresso Sud e PTU"
+      ],
+      "missing": [
+        "Video completo piazza/ingressi Mensa, Bar e Uffici",
+        "Foto facciata e accessi di Aula U. Caldora",
+        "Foto sferiche 360° lungo il camminamento dal terminal bus"
+      ]
+    },
+    {
+      "id": "aula_magna_ptu",
+      "name": "Aula Magna \"B. Andreatta\" & PTU",
+      "sector": "west",
+      "catalog_key": "09_aula_magna_library",
+      "lat": 39.358128,
+      "lon": 16.225702,
+      "alt_m": 217.0,
+      "dist_m": 130,
+      "heading_deg": 140,
+      "tilt_deg": 60,
+      "osm_refs": ["w27885740", "w27885742", "w260427353"],
+      "base_score": 30,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P0",
+      "summary": "Centro Congressi Aula Magna Beniamino Andreatta, Piazza Andreatta (P5) e Piccolo Teatro Unical (PTU).",
+      "observed": [
+        "Impronte planimetriche OSM presenti e categorizzate come landmark"
+      ],
+      "estimated": [
+        "Geometria facciate, scalinate d'ingresso, pensiline e materiali",
+        "Quota esatta di raccordo con Piazza P5 e strada verso il ponte"
+      ],
+      "missing": [
+        "Walkthrough video 4K ad anello attorno ad Aula Magna e PTU",
+        "Foto ravvicinate ingressi, vetrate e rivestimenti",
+        "Almeno 2 foto sferiche 360° in Piazza Beniamino Andreatta",
+        "Misura metrica di una porta/gradone di riferimento (o AprilTag)"
+      ]
+    },
+    {
+      "id": "bridge_under",
+      "name": "Sotto il Ponte & Ponte Coperto (tratto 3B–20B)",
+      "sector": "bridge",
+      "catalog_key": "08_bridge_under_structure",
+      "lat": 39.358481,
+      "lon": 16.226601,
+      "alt_m": 211.0,
+      "dist_m": 95,
+      "heading_deg": 10,
+      "tilt_deg": 70,
+      "osm_refs": ["w1169935836", "w1169935563"],
+      "base_score": 28,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P0",
+      "summary": "Spina strutturale inferiore: piloni, capriate, Ponte Coperto, corsie auto e attraversamenti pedonali trasversali sotto i Cubi.",
+      "observed": [
+        "Quota valle/piano terra calibrata a ~211 m s.l.m. nell'area DeMaCS",
+        "Soffitto Ponte Coperto specificato a -5.2 m sotto lo scoperto con luce ~4.55 m"
+      ],
+      "estimated": [
+        "Dettaglio costruttivo di tutti i piloni, controventi e sottoscale",
+        "Posizione esatta di ogni scala laterale tra scoperto, coperto e piano terra"
+      ],
+      "missing": [
+        "Video camminando lungo tutto il Ponte Coperto (sud -> nord, 4K stabilizzato su gimbal ma senza EIS aggressivo)",
+        "Foto dei piloni, degli archi/sottopassi trasversali e delle scale laterali",
+        "Traccia GPS/IMU continua + marker AprilTag vicino a un pilone per scala metrica"
+      ]
+    },
+    {
+      "id": "molicelle_socrates",
+      "name": "Quartiere Molicelle & Residenza Socrates",
+      "sector": "west",
+      "catalog_key": "10_residences_quartieri",
+      "lat": 39.359381,
+      "lon": 16.223749,
+      "alt_m": 222.0,
+      "dist_m": 210,
+      "heading_deg": 90,
+      "tilt_deg": 55,
+      "osm_refs": ["w261206351", "w27885734", "w27885738", "w27836339"],
+      "base_score": 16,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P2",
+      "summary": "Corpi residenziali Molicelle (1–8) e Residenza Socrates sul versante ovest: solo estrusioni generiche OSM.",
+      "observed": [
+        "Impronte e nomi di tutti i corpi presenti in OSM"
+      ],
+      "estimated": [
+        "Altezze piani, colori intonaci, balconi, scale esterne e muri di contenimento"
+      ],
+      "missing": [
+        "Video lungo Via Molicelle riprendendo i prospetti dei corpi 1–8",
+        "Foto esterne della Residenza Socrates",
+        "Rilievo dislivelli e rampe pedonali verso il ponte"
+      ]
+    },
+    {
+      "id": "bridge_deck_top",
+      "name": "Ponte Pietro Bucci Scoperto (tratto 12B–25B)",
+      "sector": "bridge",
+      "catalog_key": "04_bridge_deck_top",
+      "lat": 39.360159,
+      "lon": 16.226355,
+      "alt_m": 222.0,
+      "dist_m": 180,
+      "heading_deg": 355,
+      "tilt_deg": 60,
+      "osm_refs": ["w1169936253", "w30948631"],
+      "base_score": 70,
+      "check_status": "partial",
+      "capture_priority": "P1",
+      "summary": "Asse pedonale principale scoperto con soletta, grigliati, guardrail W-beam e skybridge vetrati tra i Cubi.",
+      "observed": [
+        "Foto di riferimento HD della soletta e ampia copertura Mapillary sul tratto centrale/sud",
+        "Quota ponte scoperto rilevata ~223 m s.l.m. (+12 m sulla valle)"
+      ],
+      "estimated": [
+        "Posizione esatta di ogni singolo skybridge vetrato e scala laterale",
+        "Varianti reali di lampioni, panchine e fioriere nei diversi tratti"
+      ],
+      "missing": [
+        "Video continuo ad altezza occhi per mappare posizione esatta di ogni skybridge",
+        "Foto di dettaglio giunti grigliato-soletta e aperture parapetti davanti agli ingressi Cubo"
+      ]
+    },
+    {
+      "id": "cubi_doors_interiors",
+      "name": "Porte & Interni dei Cubi (campione 15B–25B)",
+      "sector": "cubi",
+      "catalog_key": "05_cubi_facades",
+      "lat": 39.360819,
+      "lon": 16.226456,
+      "alt_m": 218.0,
+      "dist_m": 110,
+      "heading_deg": 265,
+      "tilt_deg": 62,
+      "osm_refs": ["w1279356346", "w1279347785", "w1279356354"],
+      "base_score": 28,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P0",
+      "summary": "Atri e accessi reali ai Cubi sia da livello ponte sia da piano terra; oggi esistono solo atri vuoti procedurali.",
+      "observed": [
+        "3 foto esterne di riferimento (34B, angolo globi, fila parcheggio)",
+        "Quota tetti torri/wing misurata a ~234 m s.l.m. nell'area DeMaCS"
+      ],
+      "estimated": [
+        "Quali porte siano realmente apribili e quali chiuse/di sicurezza",
+        "Layout interno atrio, scale, ascensori e corridoi dei Cubi tipo"
+      ],
+      "missing": [
+        "Mappa delle porte apribili (livello ponte + piano terra)",
+        "Video interno tipo di 1–2 Cubi rappresentativi (atrio, scale, piano aule)",
+        "Rilievo fotogrammetrico con AprilTag di un modulo facciata completo"
+      ]
+    },
+    {
+      "id": "monaci_east",
+      "name": "Quartiere Monaci & Parcheggio P8",
+      "sector": "east",
+      "catalog_key": "10_residences_quartieri",
+      "lat": 39.361557,
+      "lon": 16.228526,
+      "alt_m": 208.0,
+      "dist_m": 180,
+      "heading_deg": 260,
+      "tilt_deg": 56,
+      "osm_refs": ["w261259550", "w259886689", "w259886691"],
+      "base_score": 16,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P2",
+      "summary": "Quartiere universitario Monaci e parcheggio P8 a est della spina centrale; nessuna verifica a terra presente.",
+      "observed": [
+        "Perimetri edifici e parcheggio P8 presenti in OSM"
+      ],
+      "estimated": [
+        "Altezze reali, tipologie architettoniche, muri e collegamenti col campus"
+      ],
+      "missing": [
+        "Video stradale perimetrale e attraversamento P8",
+        "Foto prospetti principali delle residenze Monaci",
+        "Foto sferica 360° al centro del parcheggio P8"
+      ]
+    },
+    {
+      "id": "piazza_rettorato",
+      "name": "Piazza Rettorato & Parcheggio P9",
+      "sector": "cubi",
+      "catalog_key": "05_cubi_facades",
+      "lat": 39.362279,
+      "lon": 16.225762,
+      "alt_m": 212.0,
+      "dist_m": 115,
+      "heading_deg": 45,
+      "tilt_deg": 62,
+      "osm_refs": ["w1280623425"],
+      "base_score": 34,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P1",
+      "summary": "Area occidentale adiacente ai Cubi 25B–28B con parcheggio P9 e affaccio verso il Rettorato.",
+      "observed": [
+        "Area P9 mappata in OSM e contesto coperto parzialmente da immagini aeree"
+      ],
+      "estimated": [
+        "Pavimentazione esatta, accessi pedonali, barriere/sbarre e rampe laterali"
+      ],
+      "missing": [
+        "Walkthrough video dal lato ovest verso il sottopasso del ponte",
+        "Foto ravvicinate ingressi e cartellonistica Piazza Rettorato",
+        "1 foto sferica 360° in P9"
+      ]
+    },
+    {
+      "id": "martensson_chiodo",
+      "name": "Quartieri Martensson & Chiodo 1–2",
+      "sector": "west",
+      "catalog_key": "10_residences_quartieri",
+      "lat": 39.362496,
+      "lon": 16.223631,
+      "alt_m": 226.0,
+      "dist_m": 220,
+      "heading_deg": 90,
+      "tilt_deg": 55,
+      "osm_refs": ["w1279375203", "w1279375205", "w261208892", "w121933721", "w261209111"],
+      "base_score": 16,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P2",
+      "summary": "Settori residenziali Martensson (1°, 3°, 4° settore) e Chiodo 1–2 (Corpi 18–20) sul versante ovest.",
+      "observed": [
+        "Impronte e toponomastica presenti nell'estratto OSM locale"
+      ],
+      "estimated": [
+        "Altezze, coperture, colori facciate e camminamenti interni"
+      ],
+      "missing": [
+        "Video lungo l'anello stradale di Martensson e Chiodo 1–2",
+        "Foto ravvicinate di un modulo tipo per ciascun quartiere"
+      ]
+    },
+    {
+      "id": "demacs_court",
+      "name": "DeMaCS · Cubi 29B–34B",
+      "sector": "cubi",
+      "catalog_key": "05_cubi_facades",
+      "lat": 39.363092,
+      "lon": 16.226418,
+      "alt_m": 211.0,
+      "dist_m": 90,
+      "heading_deg": 287,
+      "tilt_deg": 65,
+      "osm_refs": ["w1279361639", "w1279361640", "w1279361643", "w1279361646"],
+      "base_score": 46,
+      "check_status": "partial",
+      "capture_priority": "P0",
+      "summary": "Cortile DeMaCS, sottopasso sotto wing 29B, torre 30B e annex rosso: zona ideale come primo segmento pilota di fotogrammetria.",
+      "observed": [
+        "Probe altimetrici Google Earth: strada sottopasso 211 m, parcheggio est 213 m, ponte 223 m, tetti 29B/30B 234 m",
+        "Immagine di riferimento scala privata ge_07_demacs_bridge_scale.jpg disponibile in locale",
+        "Cortili 29/32 e vicolo testati in routes.mjs"
+      ],
+      "estimated": [
+        "Aperture esatte al piano terra dell'annex e infissi della porta accanto al sottopasso",
+        "Dettagli tunnel sotto 29B e geometria esatta parcheggio est"
+      ],
+      "missing": [
+        "Segmento pilota video 4K + IMU/GPS + calibrazione scacchiera del cortile DeMaCS",
+        "Almeno 2 marker AprilTag (tag36h11) misurati con metro per validare scala metrica",
+        "Completare annotazioni di porte e vetrate in Traccia su Foto"
+      ]
+    },
+    {
+      "id": "piazza_bianchi_north_cubi",
+      "name": "Piazza Bianchi & Cubi Nord 37B–45B",
+      "sector": "north",
+      "catalog_key": "05_cubi_facades",
+      "lat": 39.365558,
+      "lon": 16.225756,
+      "alt_m": 212.0,
+      "dist_m": 150,
+      "heading_deg": 190,
+      "tilt_deg": 60,
+      "osm_refs": ["w1279369247", "w1279369251", "w31321584", "w1279468577"],
+      "base_score": 24,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P1",
+      "summary": "Tratto settentrionale dei Cubi (37–45), Piazza Bianchi (P12) e parcheggio P13 verso Chiodo; copertura Mapillary quasi nulla.",
+      "observed": [
+        "Impronte edifici e parcheggi P12/P13 presenti in OSM",
+        "coverage.json conferma 0 immagini Mapillary nella zona bridge_north"
+      ],
+      "estimated": [
+        "Altezze effettive, accessi laterali, collegamenti al ponte e materiali di facciata"
+      ],
+      "missing": [
+        "Acquisizione prioritaria video 4K nord (Cubo 37B -> 45B sopra e sotto il ponte)",
+        "Foto di Piazza Bianchi e accesso parcheggi P12/P13",
+        "Foto sferiche 360° da caricare anche su Google Maps"
+      ]
+    },
+    {
+      "id": "amphitheater",
+      "name": "Anfiteatro UniCal",
+      "sector": "north",
+      "catalog_key": "06_amphitheater",
+      "lat": 39.367466,
+      "lon": 16.225319,
+      "alt_m": 215.0,
+      "dist_m": 110,
+      "heading_deg": 240,
+      "tilt_deg": 58,
+      "osm_refs": ["w270864924"],
+      "base_score": 52,
+      "check_status": "partial",
+      "capture_priority": "P1",
+      "summary": "Anfiteatro all'aperto nell'area nord con palco e gradonate verdi adiacente alla terminazione del Ponte Pietro Bucci.",
+      "observed": [
+        "2 foto reali di riferimento disponibili (palco e gradonate)",
+        "Posizione OSM verificata (w270864924)"
+      ],
+      "estimated": [
+        "Curvatura e numero preciso dei gradoni, rampe laterali e muretti di contenimento"
+      ],
+      "missing": [
+        "Giro video completo lungo la corona superiore e la platea",
+        "Screenshot Earth zenitale per sagoma esatta gradoni e rampe",
+        "1 foto sferica 360° dal centro del palco"
+      ]
+    },
+    {
+      "id": "north_semicircle",
+      "name": "Semicerchio Nord, TAU, Technest & Vermicelli",
+      "sector": "north",
+      "catalog_key": "09_aula_magna_library",
+      "lat": 39.367888,
+      "lon": 16.225436,
+      "alt_m": 216.0,
+      "dist_m": 170,
+      "heading_deg": 180,
+      "tilt_deg": 60,
+      "osm_refs": ["w1288347495", "w1279375193", "w31321562", "w1279375197"],
+      "base_score": 32,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P0",
+      "summary": "Terminazione nord del campus: podio semicircolare, Teatro Auditorium Unical (TAU), Technest, Biblioteca e sottopasso Vermicelli.",
+      "observed": [
+        "2 foto aeree/lontane del semicerchio nord in reference/photos/02_north_entrance_semicircle",
+        "Attraversamento way 31321562 verificato in routes.mjs e validate_assets.py"
+      ],
+      "estimated": [
+        "Facciate ravvicinate di TAU, Technest e podio semicircolare",
+        "Luce libera esatta e pendenza rampa nord del Ponte Bucci e sottopasso Vermicelli"
+      ],
+      "missing": [
+        "Video 4K completo del semicerchio nord, facciate TAU e Technest",
+        "Rilievo sottopasso Vermicelli (way 31321562) con misura altezza libera",
+        "2–3 foto sferiche 360° per Google Maps (attualmente 0 foto Mapillary a nord)"
+      ]
+    },
+    {
+      "id": "ground_signage",
+      "name": "Pavimentazioni, Scale & Segnaletica",
+      "sector": "campus_wide",
+      "catalog_key": "12_ground_materials_signage",
+      "lat": 39.361542,
+      "lon": 16.226170,
+      "alt_m": 220.0,
+      "dist_m": 60,
+      "heading_deg": 0,
+      "tilt_deg": 70,
+      "osm_refs": ["w1279418415", "w1279418413"],
+      "base_score": 22,
+      "check_status": "needs_ground_check",
+      "capture_priority": "P1",
+      "summary": "Catalogo campioni reali di pavimentazioni, cartelli numeri cubo, panchine, lampioni, cestini e scale critiche trasversali a tutto il campus.",
+      "observed": [
+        "Texture procedurali e CC0 generiche già in uso nel modello Blender/Web"
+      ],
+      "estimated": [
+        "Colori, rugosità, dimensioni e pattern reali dei materiali e della segnaletica UniCal"
+      ],
+      "missing": [
+        "Foto macro ortogonali (senza ombre dure) di cemento, grigliato, asfalto, porfido e mattoni",
+        "Foto ravvicinate dei cartelli numero Cubo, lampioni, panchine e cestini",
+        "Foto delle scale esterne che causano compenetrazioni nel viewer"
+      ]
+    }
+  ]
+}

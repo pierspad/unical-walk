@@ -1,0 +1,134 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-25T15:26:07.945455+00:00",
+  "classification": {
+    "observed": "conteggi file, metadata, timestamp, risoluzioni, sharpness campionata, EXIF, probe video/CSV",
+    "estimated": "session segmentation (gap > 10 min), stima frequenza Hz da colonne timestamp"
+  },
+  "mapillary": {
+    "present": true,
+    "metadata_format": "dict_by_id",
+    "metadata_count": 568,
+    "files_on_disk": 568,
+    "panoramas_360": 0,
+    "gps_bbox": {
+      "south": 39.354136,
+      "north": 39.364489,
+      "west": 16.222526,
+      "east": 16.229534
+    },
+    "sessions_total": 7,
+    "sessions": [
+      {
+        "session": 1,
+        "images": 149,
+        "start_utc": "2023-05-20 09:29 UTC",
+        "duration_s": 1150.8,
+        "median_dt_s": 4.92
+      },
+      {
+        "session": 2,
+        "images": 132,
+        "start_utc": "2015-05-15 08:53 UTC",
+        "duration_s": 441.6,
+        "median_dt_s": 2.18
+      },
+      {
+        "session": 3,
+        "images": 105,
+        "start_utc": "2015-05-15 13:05 UTC",
+        "duration_s": 257.9,
+        "median_dt_s": 2.19
+      },
+      {
+        "session": 4,
+        "images": 85,
+        "start_utc": "2015-05-15 12:40 UTC",
+        "duration_s": 225.1,
+        "median_dt_s": 2.18
+      },
+      {
+        "session": 5,
+        "images": 62,
+        "start_utc": "2016-02-09 08:34 UTC",
+        "duration_s": 133.9,
+        "median_dt_s": 2.19
+      },
+      {
+        "session": 6,
+        "images": 34,
+        "start_utc": "2016-02-04 08:32 UTC",
+        "duration_s": 90.2,
+        "median_dt_s": 2.19
+      },
+      {
+        "session": 7,
+        "images": 1,
+        "start_utc": "2024-06-20 05:00 UTC",
+        "duration_s": 0.0,
+        "median_dt_s": 0.0
+      }
+    ],
+    "sampled_resolutions": {
+      "2048x1536": 30,
+      "2047x1153": 10
+    },
+    "sampled_sharpness_laplacian_var": {
+      "samples": 40,
+      "min": 18.9,
+      "median": 237.9,
+      "max": 1857.1
+    },
+    "exif_sample": {
+      "tool_available": true,
+      "sampled": 20,
+      "with_camera_model": 0,
+      "with_focal": 0,
+      "with_gps": 0,
+      "with_gpano_projection": 0
+    },
+    "coverage_zones": {
+      "bridge_north": 0,
+      "bridge_mid": 290,
+      "bridge_south": 178,
+      "biblioteca_west": 92,
+      "savinio_east": 8,
+      "other": 0
+    },
+    "findings": [
+      "EXIF stripped: Make/Model/FocalLength assenti nei JPG Mapillary — COLMAP dovrà stimare intrinseche (meno preciso di calibrazione OpenCV su video grezzo).",
+      "0 foto sferiche 360° (is_pano=false) nel dataset Mapillary attuale.",
+      "Campionamento sparso (~2.2–4.9 s tra fotogrammi): ottimo per copertura/texture di riferimento, insufficiente da solo per dense MVS continua lungo tutto il campus.",
+      "Zona bridge_north ha 0 immagini Mapillary: priorità alta per acquisizione sul campo."
+    ]
+  },
+  "references": {
+    "public_reference_total": 21,
+    "public_reference_folders": {
+      "01_aerial_overview": 2,
+      "02_north_entrance_semicircle": 2,
+      "03_south_entrance_flags": 2,
+      "04_bridge_deck_top": 2,
+      "05_cubi_facades": 3,
+      "06_amphitheater": 2,
+      "07_polifunzionale_concrete": 4,
+      "08_bridge_under_structure": 0,
+      "09_aula_magna_library": 0,
+      "10_residences_quartieri": 0,
+      "11_mensa_services": 0,
+      "12_ground_materials_signage": 0,
+      "open_wikimedia": 4
+    },
+    "private_local_total": 8,
+    "private_local_groups": {
+      "google_earth_2026_12_25": 8
+    },
+    "ground_truth_probes_count": 7,
+    "lidar_coverage_at_unical": false
+  },
+  "android_captures": {
+    "present": false,
+    "sessions": [],
+    "hint": "Copia qui le acquisizioni Android in data/captures/<nome_sessione>/ (gitignored)."
+  }
+}

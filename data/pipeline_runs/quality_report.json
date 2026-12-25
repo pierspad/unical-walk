@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-25T15:46:41.873806+00:00",
+  "hardware_ready": false,
+  "recommended_backend": "AMD OpenGL/Vulkan + CPU multicore (COLMAP/GLOMAP CPU-SIFT o OpenGL-SIFT + OpenMVS CPU; no CUDA)",
+  "dataset": {
+    "mapillary_files": 568,
+    "mapillary_sessions": 7,
+    "public_reference_photos": 21,
+    "private_local_photos": 8,
+    "android_capture_sessions": 0,
+    "findings": [
+      "EXIF stripped: Make/Model/FocalLength assenti nei JPG Mapillary — COLMAP dovrà stimare intrinseche (meno preciso di calibrazione OpenCV su video grezzo).",
+      "0 foto sferiche 360° (is_pano=false) nel dataset Mapillary attuale.",
+      "Campionamento sparso (~2.2–4.9 s tra fotogrammi): ottimo per copertura/texture di riferimento, insufficiente da solo per dense MVS continua lungo tutto il campus.",
+      "Zona bridge_north ha 0 immagini Mapillary: priorità alta per acquisizione sul campo."
+    ]
+  },
+  "calibrations": [],
+  "coverage": {
+    "zones_total": 21,
+    "avg_base_confidence": 40.4,
+    "by_status": {
+      "verified": 3,
+      "partial": 6,
+      "needs_ground_check": 12
+    },
+    "priority_p0_zones": [
+      "Aula Magna \"B. Andreatta\" & PTU",
+      "Sotto il Ponte & Ponte Coperto (tratto 3B–20B)",
+      "Porte & Interni dei Cubi (campione 15B–25B)",
+      "DeMaCS · Cubi 29B–34B",
+      "Semicerchio Nord, TAU, Technest & Vermicelli"
+    ]
+  },
+  "reconstructed_segments": []
+}

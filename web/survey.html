@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>UniCal</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="tb-group">
+        <a id="back-3d" href="./" class="icon-btn" title="Torna al Campus 3D">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+          <span>3D</span>
+        </a>
+        <div class="tb-sep"></div>
+        <span class="brand">UniCal</span>
+        <span id="mode-dot" class="status-pill" title="Stato connessione"><i class="dot"></i><span id="mode-text">...</span></span>
+      </div>
+
+      <div class="search-wrap">
+        <svg class="search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="search-input" class="search-input" type="search" placeholder="Cerca cubo o locale..." autocomplete="off" />
+        <div id="search-results" class="search-results hidden"></div>
+      </div>
+
+      <div class="segmented" role="tablist">
+        <button id="tool-buildings" class="seg-btn active" type="button">
+          <svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-4h6v4"/></svg>
+          <span>Edifici</span>
+        </button>
+        <button id="tool-area" class="seg-btn" type="button">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5" stroke-dasharray="3 2"/></svg>
+          <span>Area</span>
+        </button>
+      </div>
+
+      <div class="tb-group">
+        <button id="btn-save-local" class="icon-btn primary hidden" type="button" title="Salva in data/ground_truth/annotations.json">
+          <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+          <span>Salva</span>
+        </button>
+        <button id="btn-contribute" class="icon-btn" type="button" title="Esporta o invia su GitHub">
+          <svg viewBox="0 0 24 24"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
+          <span>Contribuisci</span>
+        </button>
+        <label class="icon-btn" for="input-import-json" title="Importa annotations.json">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+          <span>Importa</span>
+        </label>
+        <input id="input-import-json" type="file" accept="application/json" hidden />
+      </div>
+    </header>
+
+    <main class="stage">
+      <canvas id="map-canvas"></canvas>
+
+      <div id="guide-bar" class="guide-bar">
+        <span><strong>1.</strong> Clicca edificio</span>
+        <span class="g-dot"></span>
+        <span><strong>2.</strong> Acquisisci o incolla viste</span>
+        <span class="g-dot"></span>
+        <span><strong>3.</strong> Traccia linee e porte</span>
+        <span class="g-dot"></span>
+        <span><strong>4.</strong> Salva o contribuisci</span>
+        <button id="guide-close" class="guide-x" type="button" title="Nascondi">
+          <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div id="hover-tip" class="hover-tip hidden"></div>
+
+      <div class="map-controls">
+        <button id="btn-zoom-in" class="sq-btn" type="button" title="Zoom +">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button id="btn-zoom-out" class="sq-btn" type="button" title="Zoom -">
+          <svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+        </button>
+        <button id="btn-reset-view" class="sq-btn" type="button" title="Centra">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+        </button>
+      </div>
+
+      <div class="legend-pill">
+        <span><i class="swatch osm"></i>OSM</span>
+        <span><i class="swatch partial"></i>Foto</span>
+        <span><i class="swatch done"></i>Tracciato</span>
+      </div>
+
+      <div class="layers-pill">
+        <button class="layer-btn active" data-layer="roads" type="button">Strade</button>
+        <button class="layer-btn active" data-layer="footways" type="button">Vialetti</button>
+        <button class="layer-btn active" data-layer="venues" type="button">Nomi</button>
+        <button class="layer-btn active" data-layer="benches" type="button">Panchine</button>
+      </div>
+
+      <!-- Area fetch floating card -->
+      <div id="area-card" class="area-card hidden">
+        <div class="card-head">
+          <span class="card-title">Area selezionata</span>
+          <button id="area-clear" class="sq-btn sm" type="button" title="Chiudi">
+            <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="area-meta" class="meta-line"></div>
+        <input id="area-name" class="field-input" type="text" placeholder="Nome regione (es. rende_centro)" />
+        <button id="btn-fetch-region" class="icon-btn primary full" type="button">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+          <span id="fetch-btn-label">Scarica Dati Open</span>
+        </button>
+        <div id="area-result" class="meta-line hidden"></div>
+      </div>
+
+      <!-- Contextual building drawer -->
+      <aside id="building-drawer" class="drawer hidden">
+        <div class="drawer-head">
+          <div>
+            <h2 id="b-name">Edificio</h2>
+            <div id="b-coords" class="meta-line"></div>
+          </div>
+          <button id="drawer-close" class="sq-btn sm" type="button" title="Chiudi">
+            <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div class="drawer-section">
+          <button id="btn-auto-acquire" class="icon-btn primary full hidden" type="button">
+            <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span id="acquire-label">Acquisisci viste open</span>
+          </button>
+          <div class="sec-label">8 viste orbitali</div>
+          <div id="compass-grid" class="compass-grid"></div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="sec-label">Dettagli</div>
+          <label class="field-wrap">
+            <span>Piani</span>
+            <input id="b-levels" class="field-input" type="number" step="1" min="1" />
+          </label>
+          <label class="field-wrap">
+            <span>Nota</span>
+            <input id="b-note" class="field-input" type="text" placeholder="Ingressi, sottopassi, scale..." />
+          </label>
+        </div>
+
+        <div id="drawer-footer" class="drawer-footer hidden">
+          <button id="btn-cleanup-media" class="icon-btn danger full" type="button">
+            <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+            <span>Elimina foto grezze</span>
+          </button>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Sub-navbar Inline Tracer View (navbar UniCal stays ALWAYS visible!) -->
+    <section id="tracer-view" class="tracer-view hidden" aria-label="Editor viste">
+      <div class="tracer-bar">
+        <div class="tb-group">
+          <button id="tracer-back" class="icon-btn" type="button" title="Torna alla mappa (Esc)">
+            <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+            <span>Mappa</span>
+          </button>
+          <div class="tb-sep"></div>
+          <span id="tracer-title" class="tracer-title"></span>
+          <span id="tracer-pose" class="pose-badge"></span>
+        </div>
+
+        <div id="tracer-dir-bar" class="dir-bar"></div>
+
+        <div class="tb-group">
+          <a id="tracer-earth-link" class="icon-btn" href="#" target="_blank" rel="noopener" title="Apri questo angolo esatto in Google Earth">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span>Earth</span>
+          </a>
+          <label class="icon-btn" for="tracer-file-input" title="Scegli file immagine">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+            <span>File</span>
+          </label>
+          <input id="tracer-file-input" type="file" accept="image/*" hidden />
+          <div class="tb-sep"></div>
+          <div class="segmented compact">
+            <button class="seg-btn active" data-ttool="line" type="button" title="Linea retta (Shift: aggancio 0/45/90)">
+              <svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>
+              <span>Linea</span>
+            </button>
+            <button class="seg-btn" data-ttool="door" type="button" title="Rettangolo porta">
+              <svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="1"/><circle cx="15" cy="12" r="0.9"/></svg>
+              <span>Porta</span>
+            </button>
+            <button class="seg-btn" data-ttool="stair" type="button" title="Asse scala">
+              <svg viewBox="0 0 24 24"><path d="M4 19h4v-4h4v-4h4V7h4"/></svg>
+              <span>Scala</span>
+            </button>
+            <button class="seg-btn" data-ttool="erase" type="button" title="Clicca per eliminare">
+              <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.2 3c.8-.8 2-.8 2.8 0l5 5c.8.8.8 2 0 2.8L11.8 20"/></svg>
+              <span>Gomma</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="tracer-stage" class="tracer-stage">
+        <canvas id="tracer-canvas"></canvas>
+        <div id="tracer-empty" class="tracer-empty">
+          <svg viewBox="0 0 24 24" class="empty-ico"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 12h8M12 8v8"/></svg>
+          <p id="tracer-empty-msg">Incolla screenshot (Ctrl+V), trascina o usa "Acquisisci viste open"</p>
+          <a id="tracer-empty-earth" class="icon-btn primary" href="#" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
+            <span>Apri in Google Earth</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contribute Modal (Online JSON -> GitHub Issue / Email) -->
+    <div id="contrib-modal" class="dialog-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="dialog-card">
+        <div class="drawer-head">
+          <div>
+            <h2>Contribuisci ai dati</h2>
+            <div id="contrib-stats" class="meta-line"></div>
+          </div>
+          <button id="contrib-close" class="sq-btn sm" type="button" title="Chiudi">
+            <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="dialog-body">
+          <p class="dialog-text">
+            In locale le modifiche si salvano direttamente nel repository. Online puoi esportare il file <code>annotations.json</code> e incollarlo o allegarlo in una Issue su GitHub (oppure inviarlo via email).
+          </p>
+          <div class="dialog-actions">
+            <button id="btn-copy-json" class="icon-btn primary full" type="button">
+              <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copia JSON</span>
+            </button>
+            <button id="btn-export-json" class="icon-btn full" type="button">
+              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+              <span>Scarica annotations.json</span>
+            </button>
+            <a id="btn-github-issue" class="icon-btn full" href="https://github.com/pierspad/unical-walk/issues/new" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
+              <span>Apri Issue su GitHub</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+    <script type="module" src="/src/survey.js"></script>
+  </body>
+</html>

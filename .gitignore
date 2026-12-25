@@ -15,6 +15,10 @@ __pycache__/
 # Raw/generated heavy assets (reproducible via tools/build_all.py)
 data/raw/
 data/processed/
+data/captures/
+data/pipeline_runs/*/colmap/
+data/pipeline_runs/*/openmvs/
+data/pipeline_runs/*/frames/
 exports/
 renders/
 *.blend
@@ -28,4 +32,5 @@ web/dist/
 
 # OS / Editor
 .DS_Store
+.directory
 *.log

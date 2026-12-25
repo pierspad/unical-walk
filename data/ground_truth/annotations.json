@@ -1,0 +1,47 @@
+{
+  "version": "1.0.0",
+  "updated_at": "2026-12-25T15:45:04.992243+00:00",
+  "note": "Compact geometric annotations traced from photos & Google Earth by humans. Consumed by build pipeline at minimal token cost.",
+  "shapes": [
+    {
+      "id": "ann_demacs_annex_01",
+      "zone_id": "demacs_court",
+      "photo": "reference/photos_private/google_earth_2026_12_25/ge_07_demacs_bridge_scale.jpg",
+      "type": "building_annex",
+      "label": "Annex 2 piani DeMaCS con 3 aperture al piano terra",
+      "height_m": 8.2,
+      "levels": 2,
+      "notes": "Evidenziato in rosso nello screenshot Google Earth (39.363092, 16.2264182). Plinto cementizio, 3 vetrate/ingressi al PT, finestre bianche al 1° piano.",
+      "points": []
+    },
+    {
+      "id": "ann_demacs_door_01",
+      "zone_id": "demacs_court",
+      "photo": "reference/photos_private/google_earth_2026_12_25/ge_07_demacs_bridge_scale.jpg",
+      "type": "door",
+      "label": "Porta ingresso PT accanto al sottopasso ponte",
+      "height_m": 2.4,
+      "notes": "Ingresso incassato nella parete della torre principale subito a destra del tunnel sotto la wing del ponte.",
+      "points": []
+    }
+  ],
+  "map_markers": [
+    {
+      "id": "mk_demacs_01",
+      "zone_id": "demacs_court",
+      "lat": 39.363092,
+      "lon": 16.2264182,
+      "type": "door",
+      "label": "DeMaCS · Annex + porta sottopasso",
+      "notes": "Camera Earth 248m · 39°21'46.82\"N 16°13'36.38\"E"
+    }
+  ],
+  "buildings": {
+    "w1279347773": {
+      "views": {},
+      "levels": null,
+      "height_m": null,
+      "notes": ""
+    }
+  }
+}

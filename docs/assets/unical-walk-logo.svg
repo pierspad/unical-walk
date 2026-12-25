@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e1622"/>
+      <stop offset="100%" stop-color="#1b2636"/>
+    </linearGradient>
+    <linearGradient id="cubo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#df6049"/>
+      <stop offset="100%" stop-color="#b43e2d"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <!-- Modular UniCal Cubi silhouette -->
+  <rect x="96" y="138" width="112" height="196" rx="10" fill="url(#cubo)"/>
+  <rect x="304" y="138" width="112" height="196" rx="10" fill="url(#cubo)"/>
+  <!-- Windows grid -->
+  <g fill="#f1f5f9" opacity="0.86">
+    <rect x="116" y="164" width="28" height="22" rx="3"/>
+    <rect x="160" y="164" width="28" height="22" rx="3"/>
+    <rect x="116" y="204" width="28" height="22" rx="3"/>
+    <rect x="160" y="204" width="28" height="22" rx="3"/>
+    <rect x="324" y="164" width="28" height="22" rx="3"/>
+    <rect x="368" y="164" width="28" height="22" rx="3"/>
+    <rect x="324" y="204" width="28" height="22" rx="3"/>
+    <rect x="368" y="204" width="28" height="22" rx="3"/>
+  </g>
+  <!-- White bridge wing spanning across -->
+  <rect x="64" y="270" width="384" height="44" rx="8" fill="#e2e8f0"/>
+  <rect x="64" y="302" width="384" height="12" rx="4" fill="#94a3b8"/>
+  <!-- Bridge deck piers -->
+  <rect x="140" y="314" width="24" height="106" rx="4" fill="#475569"/>
+  <rect x="244" y="314" width="24" height="106" rx="4" fill="#38d39f"/>
+  <rect x="348" y="314" width="24" height="106" rx="4" fill="#475569"/>
+  <!-- Subtle ground horizon -->
+  <path d="M56 416 Q256 392 456 416" fill="none" stroke="#38d39f" stroke-width="10" stroke-linecap="round"/>
+</svg>

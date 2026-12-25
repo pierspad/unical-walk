@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="330.00mm" height="252.00mm" viewBox="0 0 330.00 252.00">
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <rect x="15.00mm" y="15.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="75.00mm" y="15.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="135.00mm" y="15.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="195.00mm" y="15.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="255.00mm" y="15.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="45.00mm" y="45.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="105.00mm" y="45.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="165.00mm" y="45.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="225.00mm" y="45.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="285.00mm" y="45.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="15.00mm" y="75.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="75.00mm" y="75.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="135.00mm" y="75.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="195.00mm" y="75.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="255.00mm" y="75.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="45.00mm" y="105.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="105.00mm" y="105.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="165.00mm" y="105.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="225.00mm" y="105.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="285.00mm" y="105.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="15.00mm" y="135.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="75.00mm" y="135.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="135.00mm" y="135.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="195.00mm" y="135.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="255.00mm" y="135.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="45.00mm" y="165.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="105.00mm" y="165.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="165.00mm" y="165.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="225.00mm" y="165.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="285.00mm" y="165.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="15.00mm" y="195.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="75.00mm" y="195.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="135.00mm" y="195.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="195.00mm" y="195.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <rect x="255.00mm" y="195.00mm" width="30.00mm" height="30.00mm" fill="#000000"/>
+  <line x1="15.00" y1="229.50" x2="65.00" y2="229.50" stroke="#000" stroke-width="0.6"/>
+  <text x="15.00" y="234.30" font-family="monospace" font-size="3.4" fill="#111">unical-walk checkerboard | inner corners: 9x6 | square: 30.0 mm | PRINT AT 100% (check 50 mm bar)</text>
+</svg>
