@@ -66,7 +66,7 @@
     "landmarks": 4,
     "context": 224,
     "trees": 650,
-    "web_glb_mb": 10.634
+    "web_glb_mb": 12.583
   },
   "zones": {
     "terrain": {
@@ -77,7 +77,7 @@
       "triangles": 42108,
       "collider": true,
       "unity_glb": "exports/unity/unical_terrain.glb",
-      "size_mb": 1.271
+      "size_mb": 3.681
     },
     "roads": {
       "objects": [
@@ -87,7 +87,7 @@
       "triangles": 8582,
       "collider": true,
       "unity_glb": "exports/unity/unical_roads.glb",
-      "size_mb": 1.605
+      "size_mb": 9.345
     },
     "bridge": {
       "objects": [
@@ -97,7 +97,7 @@
       "triangles": 29040,
       "collider": true,
       "unity_glb": "exports/unity/unical_bridge.glb",
-      "size_mb": 3.681
+      "size_mb": 10.63
     },
     "cubi": {
       "objects": [
@@ -107,7 +107,7 @@
       "triangles": 43338,
       "collider": true,
       "unity_glb": "exports/unity/unical_cubi.glb",
-      "size_mb": 3.37
+      "size_mb": 4.99
     },
     "landmarks": {
       "objects": [
@@ -117,7 +117,7 @@
       "triangles": 1987,
       "collider": true,
       "unity_glb": "exports/unity/unical_landmarks.glb",
-      "size_mb": 0.76
+      "size_mb": 2.38
     },
     "context": {
       "objects": [
@@ -127,7 +127,7 @@
       "triangles": 28151,
       "collider": true,
       "unity_glb": "exports/unity/unical_context.glb",
-      "size_mb": 2.493
+      "size_mb": 7.396
     },
     "vegetation": {
       "objects": [

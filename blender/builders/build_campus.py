@@ -369,6 +369,38 @@ def main() -> int:
             "size_mb": round(out_u.stat().st_size / (1024 * 1024), 3),
         }
 
+    # Export standalone Unity Prefab GLBs + instances.json (edit 1 prefab -> all 650+ instances update!)
+    prefab_dir = ROOT / "exports" / "unity" / "prefabs"
+    prefab_dir.mkdir(parents=True, exist_ok=True)
+    prefab_col = make_collection("_TempPrefabs")
+    prefab_defs = {
+        "Tree_Oak": lambda: build_trees_batch([{"x": 0, "y": 0, "z": 0, "scale": 1.0, "kind": "oak"}], mats, prefab_col),
+        "Tree_Pine": lambda: build_trees_batch([{"x": 0, "y": 0, "z": 0, "scale": 1.0, "kind": "pine"}], mats, prefab_col),
+        "Tree_Cypress": lambda: build_trees_batch([{"x": 0, "y": 0, "z": 0, "scale": 1.0, "kind": "cypress"}], mats, prefab_col),
+    }
+    for pname, builder in prefab_defs.items():
+        pobjs = builder()
+        export_glb(pobjs, prefab_dir / f"{pname}.glb", export_yup=True, webp_textures=False)
+        for po in pobjs:
+            bpy.data.objects.remove(po, do_unlink=True)
+    bpy.data.collections.remove(prefab_col)
+
+    instances_out = []
+    for t in trees:
+        kind = t.get("kind", "oak")
+        pname = {"pine": "Tree_Pine", "cypress": "Tree_Cypress"}.get(kind, "Tree_Oak")
+        instances_out.append({
+            "prefab": pname,
+            "pos": blender_to_gltf((float(t["x"]), float(t["y"]), float(t["z"]))),
+            "yaw_deg": round(float((hash((t["x"], t["y"])) % 360)), 1),
+            "scale": round(float(t.get("scale", 1.0)), 2),
+        })
+    (ROOT / "exports" / "unity" / "instances.json").write_text(
+        json.dumps({"coordinate_system": "Unity Y-up metres", "instances": instances_out}, indent=2),
+        encoding="utf-8",
+    )
+    print(f"[unity-prefabs] Exported {len(prefab_defs)} prefab GLBs + {len(instances_out)} instances -> exports/unity/instances.json")
+
     # Export unified WebP-compressed GLB for fast Web & GitHub Pages loading
     web_glb = ROOT / "exports" / "web" / "unical_campus.glb"
     export_glb(all_objs, web_glb, export_yup=True, webp_textures=True)

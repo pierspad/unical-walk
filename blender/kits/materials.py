@@ -272,7 +272,18 @@ def _make_simple_mat(name: str, color: tuple[float, float, float], roughness: fl
 
 
 def build_material_library(tex_dir: pathlib.Path) -> dict[str, bpy.types.Material]:
+    import json
     sets = generate_textures(tex_dir)
+    # Overlay real CC0 1K scanned PBR maps from Poly Haven when downloaded (tools/fetch_cc0_assets.py)
+    cc0_manifest = tex_dir.parent / "textures_cc0" / "manifest.json"
+    if cc0_manifest.exists():
+        root = tex_dir.parent.parent.parent
+        cc0 = json.loads(cc0_manifest.read_text(encoding="utf-8"))
+        for slot, info in cc0.items():
+            a, r, n = root / info["albedo"], root / info["rough"], root / info["normal"]
+            if slot in sets and a.exists() and r.exists() and n.exists():
+                sets[slot] = {"albedo": a, "rough": r, "normal": n, "metallic_val": sets[slot].get("metallic_val", 0.0)}
+                print(f"[materials] Using CC0 1K Poly Haven map for '{slot}' ({info['polyhaven_id']})")
     return {
         "concrete": _make_pbr_mat("Mat_Concrete", sets["concrete"]),
         "concrete_dark": _make_pbr_mat("Mat_ConcreteDark", sets["concrete"], tint=(0.66, 0.65, 0.63)),

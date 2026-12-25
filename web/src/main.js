@@ -2,6 +2,7 @@ import "./styles.css";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 // --- DOM refs ---
 const canvas = document.querySelector("#scene-canvas");
@@ -54,6 +55,11 @@ renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x88b4e3);
 scene.fog = new THREE.FogExp2(0xb6cde5, 0.00048);
+
+// Real PBR environment reflections (PMREM) so glass, solar panels, metals & concrete bounce sky light
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
 
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 3600);
 const orbit = new OrbitControls(camera, renderer.domElement);
