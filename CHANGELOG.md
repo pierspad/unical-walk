@@ -1,3 +1,15 @@
+# [1.1.0](https://github.com/pierspad/unical-walk/compare/v1.0.0...v1.1.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep 3D minimap viewport clear without backdrop blur ([7c4b28c](https://github.com/pierspad/unical-walk/commit/7c4b28c0f381e0b983f44bff7db78c5860bd5b2b))
+
+
+### Features
+
+* add live top-down 3D minimap camera and prominent Explore Now button ([18721a8](https://github.com/pierspad/unical-walk/commit/18721a84231d03c1df04b31016139546b0c10d39))
+
 # 1.0.0 (2026-12-25)
 
 
