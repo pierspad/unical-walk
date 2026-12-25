@@ -45,10 +45,19 @@ build_openmvs_headless() {
     git clone --depth 1 https://github.com/cnr-isti-vclab/vcglib.git "$src_root/vcglib"
   fi
 
+  local nanoflann_flag=()
+  if [[ ! -f /usr/include/nanoflann.hpp && ! -f /usr/local/include/nanoflann.hpp ]]; then
+    if [[ ! -d "$src_root/nanoflann/.git" ]]; then
+      git clone --depth 1 https://github.com/jlblancoc/nanoflann.git "$src_root/nanoflann"
+    fi
+    nanoflann_flag=(-DNanoflann_INCLUDE_DIR="$src_root/nanoflann/include")
+  fi
+
   cmake -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$install_prefix" \
     -DVCG_DIR="$src_root/vcglib" \
+    "${nanoflann_flag[@]}" \
     -DOpenMVS_USE_CUDA=OFF \
     -DOpenMVS_USE_OPENGL=OFF \
     -DOpenMVS_USE_CERES=ON \
@@ -93,7 +102,6 @@ sudo pacman -S --needed \
   boost \
   ceres-solver \
   cgal \
-  nanoflann \
   libjxl
 
 echo ">>> [3/4] Installazione COLMAP (BUILD_CUDA=OFF per AMD RX 7800 XT)..."
