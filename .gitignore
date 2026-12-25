@@ -12,9 +12,10 @@ renders/
 *.blend1
 
 # Node / Web
+node_modules/
 web/node_modules/
 web/dist/
-web/public/models/*.glb
+# Keep web/public/models/unical_campus.glb tracked (WebP-compressed) for GitHub Pages auto-deploy!
 
 # OS / Editor
 .DS_Store

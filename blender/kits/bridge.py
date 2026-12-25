@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import bmesh
 import bpy
+import math
 from mathutils import Matrix, Vector
 from kits.materials import apply_box_uv
 
@@ -186,6 +187,59 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
             fmat = 9 + ((k + s_idx) % 4)
             fcenter = base + up * 5.65 + right * (side * 0.68)
             _add_oriented_box(bm, fcenter, axis, right, up, 1.25, 0.05, 0.82, fmat)
+
+    # Continuous approach ramps at South & North ends grounded into hillside terrain!
+    for end_idx, end_dir in ((0, -axis), (len(profile) - 1, axis)):
+        ep = profile[end_idx]
+        deck_end = Vector((ep["x"], ep["y"], ep["deck_z"]))
+        ground_end = Vector((ep["x"], ep["y"], ep["ground_z"])) + end_dir * 34.0
+        # Build sloped concrete & paving ramp connecting Ponte Bucci flush onto ground plaza
+        steps = 4
+        for s_i in range(steps):
+            u0 = s_i / steps
+            u1 = (s_i + 1) / steps
+            p0r = deck_end.lerp(ground_end, u0)
+            p1r = deck_end.lerp(ground_end, u1)
+            midr = (p0r + p1r) * 0.5
+            seg_l = (p1r - p0r).length
+            fwd_r = (p1r - p0r).normalized()
+            _add_oriented_box(bm, midr - up * 0.35, fwd_r, right, up, width * (1.0 + u0 * 0.35), seg_l + 0.1, 0.70, 3)
+            _add_oriented_box(bm, midr + up * 0.03, fwd_r, right, up, width * (1.0 + u0 * 0.35) - 0.8, seg_l + 0.08, 0.06, 0)
+            # Approach terracotta parapet taper
+            for side in (-1.0, 1.0):
+                off = right * (side * (width * (1.0 + u0 * 0.35) * 0.5 - 0.22))
+                _add_oriented_box(bm, midr + off + up * 0.36, fwd_r, right, up, 0.44, seg_l + 0.1, 0.72, 4)
+
+    # Signature light-concrete skybridges (passerelle) spanning between opposing Cubi over Ponte Bucci
+    # Positioned ~6.8 m above pedestrian deck so Omino walks cleanly underneath!
+    for i in range(8, len(profile) - 8, 12):
+        p = profile[i]
+        sc = Vector((p["x"], p["y"], p["deck_z"] + 6.8))
+        span_w = width + 18.0
+        _add_oriented_box(bm, sc, axis, right, up, span_w, 8.2, 3.6, 3)
+        _add_oriented_box(bm, sc + up * 1.9, axis, right, up, span_w + 0.3, 8.5, 0.32, 4)
+        _add_oriented_box(bm, sc - up * 1.9, axis, right, up, span_w + 0.3, 8.5, 0.32, 6)
+
+    # Real Anfiteatro UniCal (open-air semicircular stage + green bench terraces from photos 12 & 13)
+    anfi = bridge_data.get("anfiteatro")
+    if anfi and anfi.get("footprint"):
+        acx, acy = float(anfi["center"][0]), float(anfi["center"][1])
+        az = float(anfi["avg_z"])
+        stage_c = Vector((acx, acy, az + 0.35))
+        _add_cyl(bm, Vector((acx, acy, az - 0.4)), 8.5, 8.5, 0.9, 20, 0)
+        # Raw concrete back stage curved wall
+        for k in range(5):
+            ang = math.radians(-50 + k * 25)
+            wp = stage_c + right * (math.sin(ang) * 9.0) + axis * (math.cos(ang) * 9.0)
+            _add_oriented_box(bm, wp + up * 2.1, axis, right, up, 4.4, 0.65, 4.2, 3)
+        # Stepped green bench arcs radiating outward
+        for row in range(6):
+            rad = 11.5 + row * 2.3
+            rz = az + 0.4 + row * 0.55
+            for k in range(-3, 4):
+                ang = math.radians(k * 18)
+                bp = Vector((acx, acy, rz)) + right * (math.sin(ang) * rad) - axis * (math.cos(ang) * rad)
+                _add_oriented_box(bm, bp, axis, right, up, 3.0, 0.65, 0.48, 8)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("Ponte_Pietro_Bucci_Mesh")

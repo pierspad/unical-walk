@@ -518,7 +518,7 @@ function goToPreset(p) {
 // --- Load Scene ---
 async function init() {
   try {
-    const res = await fetch("/models/manifest.json");
+    const res = await fetch("./models/manifest.json");
     if (res.ok) manifest = await res.json();
   } catch (err) {
     console.warn("Manifest warning:", err);
@@ -527,7 +527,7 @@ async function init() {
 
   const loader = new GLTFLoader();
   loader.load(
-    "/models/unical_campus.glb",
+    "./models/unical_campus.glb",
     (gltf) => {
       const root = gltf.scene;
       scene.add(root);

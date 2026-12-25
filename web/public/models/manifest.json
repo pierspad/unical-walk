@@ -8,7 +8,7 @@
     "note": "Local ENU metric origin centered on Ponte Pietro Bucci (+X East, +Y North in Blender Z-up; glTF export maps to +Y up)."
   },
   "ref_elevation_m": 193.99,
-  "bridge_length_m": 1355.39,
+  "bridge_length_m": 1373.35,
   "sun": {
     "elevation_deg": 38.0,
     "azimuth_deg": 235.0,
@@ -17,38 +17,38 @@
   "spawns": {
     "omino": {
       "pos": [
-        72.38,
-        35.08,
-        589.19
+        74.61,
+        34.97,
+        606.86
       ],
       "heading": [
-        -0.1133,
+        -0.1134,
         0.0,
-        -0.9936
+        -0.9935
       ]
     },
     "car": {
       "pos": [
-        -49.25,
-        30.61,
-        -16.33
+        -124.77,
+        33.93,
+        0.01
       ],
       "heading": [
-        0.6064,
+        0.9666,
         0.0,
-        0.7952
+        -0.2563
       ]
     }
   },
   "bridge_spine_gltf": {
     "start": [
-      81.01,
-      34.93,
-      664.85
+      83.26,
+      34.82,
+      682.66
     ],
     "end": [
       -72.52,
-      35.02,
+      35.03,
       -681.82
     ]
   },
@@ -59,14 +59,14 @@
     "z_max": 920.0
   },
   "totals": {
-    "vertices": 129317,
-    "triangles": 199836,
+    "vertices": 130213,
+    "triangles": 201182,
     "buildings": 327,
     "cubi": 99,
     "landmarks": 4,
     "context": 224,
     "trees": 650,
-    "web_glb_mb": 13.315
+    "web_glb_mb": 10.634
   },
   "zones": {
     "terrain": {
@@ -83,31 +83,31 @@
       "objects": [
         "UniCal_GroundLayers"
       ],
-      "vertices": 9611,
-      "triangles": 8592,
+      "vertices": 9595,
+      "triangles": 8582,
       "collider": true,
       "unity_glb": "exports/unity/unical_roads.glb",
-      "size_mb": 1.606
+      "size_mb": 1.605
     },
     "bridge": {
       "objects": [
         "Ponte_Pietro_Bucci"
       ],
-      "vertices": 18192,
-      "triangles": 27452,
+      "vertices": 19240,
+      "triangles": 29040,
       "collider": true,
       "unity_glb": "exports/unity/unical_bridge.glb",
-      "size_mb": 3.576
+      "size_mb": 3.681
     },
     "cubi": {
       "objects": [
         "UniCal_Cubi"
       ],
-      "vertices": 28490,
-      "triangles": 43570,
+      "vertices": 28354,
+      "triangles": 43338,
       "collider": true,
       "unity_glb": "exports/unity/unical_cubi.glb",
-      "size_mb": 3.383
+      "size_mb": 3.37
     },
     "landmarks": {
       "objects": [
@@ -155,14 +155,14 @@
       "id": "overview",
       "label": "Vista Aerea",
       "pos": [
-        433.04,
-        233.24,
-        397.94
+        435.1,
+        233.75,
+        414.35
       ],
       "target": [
-        3.38,
-        43.24,
-        -16.05
+        5.37,
+        43.75,
+        0.42
       ],
       "mode": "orbit"
     },
@@ -170,14 +170,14 @@
       "id": "bridge_south",
       "label": "Ponte Bucci (Sud)",
       "pos": [
-        72.38,
-        36.78,
-        589.19
+        74.61,
+        36.67,
+        606.86
       ],
       "target": [
-        43.06,
-        34.7,
-        331.96
+        45.18,
+        34.88,
+        349.12
       ],
       "mode": "walk"
     },
@@ -185,14 +185,14 @@
       "id": "bridge_mid",
       "label": "Ponte Bucci (Centro)",
       "pos": [
-        3.38,
-        40.09,
-        -16.05
+        5.37,
+        40.6,
+        0.42
       ],
       "target": [
-        -34.57,
-        36.06,
-        -348.94
+        -34.44,
+        36.07,
+        -348.28
       ],
       "mode": "walk"
     },
@@ -200,14 +200,14 @@
       "id": "bridge_north",
       "label": "Ponte Bucci (Nord)",
       "pos": [
-        -63.9,
-        36.87,
-        -606.17
+        -63.87,
+        36.88,
+        -606.02
       ],
       "target": [
-        -34.57,
-        36.06,
-        -348.94
+        -34.44,
+        36.07,
+        -348.28
       ],
       "mode": "walk"
     },
@@ -215,14 +215,14 @@
       "id": "cubi_side",
       "label": "Cubi & Viadotto",
       "pos": [
-        -149.8,
-        66.24,
-        97.03
+        -147.79,
+        66.75,
+        113.52
       ],
       "target": [
-        3.38,
-        42.24,
-        -16.05
+        5.37,
+        42.75,
+        0.42
       ],
       "mode": "orbit"
     }

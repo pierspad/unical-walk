@@ -227,12 +227,12 @@ def make_camera(name: str, loc: tuple[float, float, float], target: tuple[float,
     return cam_obj
 
 
-def export_glb(objects: list[bpy.types.Object], out_path: pathlib.Path, export_yup: bool = True) -> None:
+def export_glb(objects: list[bpy.types.Object], out_path: pathlib.Path, export_yup: bool = True, webp_textures: bool = False) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
-    bpy.ops.export_scene.gltf(
+    kwargs = dict(
         filepath=str(out_path),
         export_format="GLB",
         use_selection=True,
@@ -241,8 +241,11 @@ def export_glb(objects: list[bpy.types.Object], out_path: pathlib.Path, export_y
         export_texcoords=True,
         export_normals=True,
         export_materials="EXPORT",
-        export_image_format="AUTO",
+        export_image_format="WEBP" if webp_textures else "AUTO",
     )
+    if webp_textures:
+        kwargs["export_image_quality"] = 80
+    bpy.ops.export_scene.gltf(**kwargs)
     mb = out_path.stat().st_size / (1024 * 1024)
     print(f"[export] {out_path.relative_to(ROOT)} ({mb:.2f} MB)")
 
@@ -366,9 +369,9 @@ def main() -> int:
             "size_mb": round(out_u.stat().st_size / (1024 * 1024), 3),
         }
 
-    # Export unified GLB for Web Three.js viewer
+    # Export unified WebP-compressed GLB for fast Web & GitHub Pages loading
     web_glb = ROOT / "exports" / "web" / "unical_campus.glb"
-    export_glb(all_objs, web_glb, export_yup=True)
+    export_glb(all_objs, web_glb, export_yup=True, webp_textures=True)
 
     # Copy to web/public/models/ for zero-config serving
     web_public = ROOT / "web" / "public" / "models" / "unical_campus.glb"

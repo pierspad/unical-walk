@@ -230,12 +230,12 @@ def main() -> int:
 
     print(f"[process] Loaded {len(nodes)} nodes, {len(ways)} ways, {len(rels)} relations")
 
-    # 1. Extract Ponte Pietro Bucci centerline first so buildings know proximity to the bridge
+    # 1. Extract Ponte Pietro Bucci centerline (include abbreviated "Ponte P. Bucci" ways!)
     bridge_segments = []
     for wid, w in ways.items():
         tags = w.get("tags", {})
         name = (tags.get("name") or "").lower()
-        if "ponte pietro bucci" in name and tags.get("highway"):
+        if ("ponte pietro bucci" in name or "ponte p. bucci" in name) and tags.get("highway"):
             pts = [nodes[n] for n in w["nodes"] if n in nodes]
             if len(pts) >= 2:
                 bridge_segments.append((wid, tags, pts))
@@ -339,10 +339,12 @@ def main() -> int:
         return clean_polygon(unary_union(polys))
 
     buildings = []
+    anfiteatro_poly = None
     seen_bldg_ids = set()
     category_counts = Counter()
 
     def process_building(bid: str, tags: dict, poly: Polygon):
+        nonlocal anfiteatro_poly
         if bid in seen_bldg_ids:
             return
         seen_bldg_ids.add(bid)
@@ -357,9 +359,20 @@ def main() -> int:
         if btag in ("roof", "carport") and poly.area < 40:
             return
 
-        # Skip pure bridge polygons or open-air amphitheater blocking the spine
+        # Capture Anfiteatro UniCal as dedicated stepped open-air landmark instead of discarding it!
         name_lc = (tags.get("name") or "").lower()
-        if "ponte pietro bucci" in name_lc or "anfiteatro" in name_lc:
+        if "anfiteatro" in name_lc:
+            anfiteatro_poly = {
+                "id": bid,
+                "name": tags.get("name", "Anfiteatro UniCal"),
+                "center": [round(float(cx), 2), round(float(cy), 2)],
+                "avg_z": round(sample_rel_z(cx, cy), 2),
+                "footprint": [[round(float(px), 2), round(float(py), 2)] for px, py in list(poly.exterior.coords)[:-1]],
+            }
+            return
+
+        # Skip pure bridge polygons
+        if "ponte pietro bucci" in name_lc or "ponte p. bucci" in name_lc:
             return
 
         # Keep the full 1.35 km Ponte Pietro Bucci walkway strictly unobstructed
@@ -476,7 +489,7 @@ def main() -> int:
         name = (tags.get("name") or "").lower()
 
         # Skip Ponte Pietro Bucci segments (built procedurally with full structure!)
-        if "ponte pietro bucci" in name:
+        if "ponte pietro bucci" in name or "ponte p. bucci" in name:
             continue
 
         hw = tags.get("highway")
@@ -611,6 +624,7 @@ def main() -> int:
         "upper_clearance_m": float(cfg["campus"]["bridge_upper_deck_clearance_m"]),
         "lower_height_m": float(cfg["campus"]["bridge_lower_deck_height_m"]),
         "profile": bridge_profile,
+        "anfiteatro": anfiteatro_poly,
     }
     summary = {
         "origin": cfg["origin"],
