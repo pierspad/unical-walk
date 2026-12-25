@@ -182,19 +182,32 @@ def generate_textures(tex_dir: pathlib.Path) -> dict[str, dict]:
     asp_base = np.array([0.19, 0.19, 0.20], dtype=np.float32)
     make_set("asphalt", asp_base[None, None, :] * (0.82 + 0.28 * n_a1[:, :, None] + 0.12 * n_a2[:, :, None]), np.clip(0.76 + 0.18 * (1.0 - n_a2), 0.56, 0.96), 0.5 * n_a1 + 0.5 * n_a2, strength=2.6)
 
-    # 8. Lush flourishing Calabrian Mediterranean grass (vivid green multi-scale variation, NOT dry yellow!)
+    # 8. Lush flourishing Calabrian Mediterranean grass (finer multi-scale blade/clover variation)
     n_g1 = _tileable_noise(rng, s, 5, 3)   # broad meadow patches
-    n_g2 = _tileable_noise(rng, s, 4, 10)  # mid turf variation
-    n_g3 = _tileable_noise(rng, s, 2, 28)  # fine grass blades
-    grass_deep = np.array([0.11, 0.27, 0.08], dtype=np.float32)
-    grass_mid = np.array([0.19, 0.40, 0.12], dtype=np.float32)
-    grass_bright = np.array([0.27, 0.49, 0.15], dtype=np.float32)
-    m1 = np.clip((n_g1 - 0.2) * 1.4, 0.0, 1.0)[:, :, None]
-    m2 = np.clip((n_g2 - 0.3) * 1.3, 0.0, 1.0)[:, :, None]
+    n_g2 = _tileable_noise(rng, s, 4, 12)  # mid turf & clover variation
+    n_g3 = _tileable_noise(rng, s, 3, 36)  # fine grass blades
+    n_g4 = _tileable_noise(rng, s, 2, 64)  # crisp micro tuft contrast
+    grass_deep = np.array([0.09, 0.24, 0.06], dtype=np.float32)
+    grass_mid = np.array([0.18, 0.39, 0.11], dtype=np.float32)
+    grass_bright = np.array([0.30, 0.51, 0.15], dtype=np.float32)
+    m1 = np.clip((n_g1 - 0.18) * 1.45, 0.0, 1.0)[:, :, None]
+    m2 = np.clip((n_g2 - 0.28) * 1.35, 0.0, 1.0)[:, :, None]
     grass_albedo = grass_deep[None, None, :] * (1.0 - m1) + grass_mid[None, None, :] * m1
-    grass_albedo = grass_albedo * (1.0 - m2 * 0.48) + grass_bright[None, None, :] * (m2 * 0.48)
-    grass_albedo *= (0.88 + 0.24 * n_g3[:, :, None])
-    make_set("grass", grass_albedo, np.clip(0.84 + 0.12 * (1.0 - n_g3), 0.72, 0.98), 0.5 * n_g1 + 0.3 * n_g2 + 0.2 * n_g3, strength=2.6)
+    grass_albedo = grass_albedo * (1.0 - m2 * 0.50) + grass_bright[None, None, :] * (m2 * 0.50)
+    grass_albedo *= (0.82 + 0.24 * n_g3[:, :, None] + 0.14 * n_g4[:, :, None])
+    make_set("grass", grass_albedo, np.clip(0.82 + 0.14 * (1.0 - n_g3), 0.70, 0.98), 0.35 * n_g1 + 0.25 * n_g2 + 0.25 * n_g3 + 0.15 * n_g4, strength=3.2)
+
+    # 8b. Vertically striated tree bark PBR texture
+    n_b1 = _tileable_noise(rng, s, 4, 6)
+    n_b2 = _tileable_noise(rng, s, 3, 24)
+    # Stretch vertically by averaging/modulating along X with high frequency
+    bark_xs = (xx / s) * 2.0 * np.pi
+    bark_ridge = 0.5 + 0.5 * np.sin(bark_xs * 14.0 + n_b1 * 5.0)
+    bark_h = 0.55 * bark_ridge + 0.30 * n_b2 + 0.15 * n_b1
+    bark_dark = np.array([0.16, 0.11, 0.07], dtype=np.float32)
+    bark_mid = np.array([0.31, 0.22, 0.15], dtype=np.float32)
+    bark_albedo = bark_dark[None, None, :] * (1.0 - bark_h[:, :, None]) + bark_mid[None, None, :] * bark_h[:, :, None]
+    make_set("bark", bark_albedo, np.clip(0.84 + 0.14 * (1.0 - bark_h), 0.72, 0.98), bark_h, strength=3.8)
 
     # 9. Polifunzionale red-framed horizontal ribbon windows (photos 14 & 15)
     pr_albedo = np.full((s, s, 3), [0.58, 0.17, 0.16], dtype=np.float32)
@@ -340,7 +353,7 @@ def build_material_library(tex_dir: pathlib.Path) -> dict[str, bpy.types.Materia
         "foliage_cypress": _make_pbr_mat("Mat_FoliageCypress", sets["foliage"], tint=(0.56, 0.78, 0.56)),
         "glass": _make_simple_mat("Mat_Glass", (0.18, 0.28, 0.36), roughness=0.08, metallic=0.80),
         "roof_membrane": _make_simple_mat("Mat_RoofMembrane", (0.46, 0.47, 0.48), roughness=0.84, metallic=0.0),
-        "bark": _make_simple_mat("Mat_Bark", (0.26, 0.18, 0.12), roughness=0.92, metallic=0.0),
+        "bark": _make_pbr_mat("Mat_Bark", sets["bark"]),
         "water": _make_simple_mat("Mat_Water", (0.11, 0.34, 0.46), roughness=0.08, metallic=0.1),
         "lamp_globe": _make_simple_mat("Mat_LampGlobe", (0.97, 0.96, 0.92), roughness=0.22, metallic=0.0),
         "wood_bench": _make_simple_mat("Mat_WoodBench", (0.20, 0.34, 0.22), roughness=0.68, metallic=0.0),
@@ -349,6 +362,10 @@ def build_material_library(tex_dir: pathlib.Path) -> dict[str, bpy.types.Materia
         "flag_blue": _make_simple_mat("Mat_FlagBlue", (0.14, 0.32, 0.72), roughness=0.72),
         "flag_green": _make_simple_mat("Mat_FlagGreen", (0.14, 0.54, 0.26), roughness=0.72),
         "flag_gold": _make_simple_mat("Mat_FlagGold", (0.90, 0.70, 0.16), roughness=0.72),
+        "pensilina_blue": _make_simple_mat("Mat_PensilinaBlue", (0.08, 0.34, 0.68), roughness=0.36, metallic=0.25),
+        "hedge_dark": _make_simple_mat("Mat_HedgeDark", (0.09, 0.25, 0.08), roughness=0.85, metallic=0.0),
+        "glass_shelter": _make_simple_mat("Mat_GlassShelter", (0.55, 0.72, 0.78), roughness=0.10, metallic=0.15, alpha=0.65),
+        "marking_white": _make_simple_mat("Mat_MarkingWhite", (0.92, 0.92, 0.90), roughness=0.78, metallic=0.0),
     }
 
 

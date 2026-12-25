@@ -1,0 +1,69 @@
+{
+  "schema_version": "2.0",
+  "captured_at": "2026-12-25",
+  "source": "Google Earth 3D live cursor elevation probes + 360 photosphere + OSM geometry + photo audit",
+  "notes": "Reusable ground-truth archive for deterministic rebuilds of UniCal (Arcavacata, Rende).",
+  "probes_asl_m": {
+    "demacs_underpass_road": {
+      "lat": 39.363011,
+      "lon": 16.226189,
+      "elev_m": 211.0,
+      "note": "Piano Terra road directly under white bridging wing 29B"
+    },
+    "demacs_parking_ground": {
+      "lat": 39.362964,
+      "lon": 16.226964,
+      "elev_m": 213.0,
+      "note": "DeMaCS east parking terrace"
+    },
+    "demacs_bridge_deck": {
+      "lat": 39.362567,
+      "lon": 16.226133,
+      "elev_m": 223.0,
+      "note": "Ponte Pietro Bucci upper deck (Scoperto), ~+12m above Piano Terra"
+    },
+    "demacs_white_wing_29B_roof": {
+      "lat": 39.363006,
+      "lon": 16.226233,
+      "elev_m": 234.0,
+      "note": "Top roof of white bridging box 29B (+23m above Piano Terra, +11m above deck)"
+    },
+    "demacs_tall_cubo_30B_roof": {
+      "lat": 39.363119,
+      "lon": 16.226206,
+      "elev_m": 234.0,
+      "note": "Solar roof of tall Cubo 30B (+23m above Piano Terra)"
+    },
+    "south_plaza": {
+      "lat": 39.355984,
+      "lon": 16.227020,
+      "elev_m": 219.5,
+      "note": "Piazza Ingresso Sud circular plaza"
+    },
+    "pensiline_apron": {
+      "lat": 39.355361,
+      "lon": 16.227081,
+      "elev_m": 218.5,
+      "note": "Unical Pensiline bus terminal flat apron"
+    }
+  },
+  "architectural_spec_m": {
+    "ponte_scoperto_above_valley": 12.0,
+    "ponte_coperto_drop_below_scoperto": 5.2,
+    "ponte_coperto_clear_headroom": 4.55,
+    "cubo_tower_above_deck": 11.2,
+    "cubo_annex_AD_height": 8.4,
+    "bridge_wing_underpass_clear": 11.2,
+    "valley_dem_carve_max_m": 8.8
+  },
+  "lidar_status": {
+    "provider": "PCN Ministero Ambiente (PST-A EL.LIDAR.CALABRIA.1x1 / 2x2)",
+    "endpoint": "http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/servizi-LiDAR/LIDAR_CALABRIA.map",
+    "coverage_at_unical": false,
+    "detail": "PST-A LiDAR only covers 1st-4th order river floodplains (Crati valley); GetMap over Arcavacata hilltop returns blank 334-byte PNG tiles and GetFeatureInfo returns 503. Google Earth 3D probes + valley bulge carving are used as authoritative calibration."
+  },
+  "reference_photos": {
+    "demacs_scale": "reference/photos_private/google_earth_2026_12_25/ge_07_demacs_bridge_scale.jpg",
+    "south_photosphere_360": "reference/photos_private/google_earth_2026_12_25/ge_08_south_photosphere_360.png"
+  }
+}

@@ -22,10 +22,10 @@
     "note": "Public AWS Terrarium elevation tiles (z15 ~3.7m/px). Zeroed relative to reference elevation stored in terrain.json."
   },
   "campus": {
-    "bridge_width_m": 12.4,
-    "bridge_upper_deck_clearance_m": 6.0,
-    "bridge_lower_deck_height_m": 4.2,
-    "bridge_min_clearance_m": 5.5,
+    "bridge_width_m": 9.2,
+    "bridge_upper_deck_clearance_m": 6.2,
+    "bridge_lower_deck_height_m": 5.2,
+    "bridge_min_clearance_m": 10.5,
     "default_floor_height_m": 3.6,
     "cubo_default_levels": 4,
     "foundation_depth_m": 8.0,

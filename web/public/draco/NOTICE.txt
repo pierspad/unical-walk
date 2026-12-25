@@ -1,0 +1,3 @@
+Draco glTF decoder from three/examples/jsm/libs/draco/gltf (Three.js r174).
+Project https://github.com/google/draco
+License Apache-2.0, see LICENSE.txt.

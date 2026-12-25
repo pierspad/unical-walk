@@ -6,12 +6,15 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "vite build",
-    "preview": "vite preview --port 4173"
+    "preview": "vite preview --port 4173",
+    "test": "node tests/routes.mjs"
   },
   "dependencies": {
-    "three": "^0.174.0"
+    "three": "^0.174.0",
+    "three-mesh-bvh": "^0.9.2"
   },
   "devDependencies": {
+    "playwright-core": "^1.66.1",
     "vite": "^6.2.0"
   }
 }

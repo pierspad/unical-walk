@@ -2,7 +2,7 @@
 <html lang="it">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>UniCal Walk — Campus 3D Interattivo</title>
   </head>
   <body>
@@ -11,8 +11,9 @@
     <div id="loading">
       <div class="loading-card">
         <div class="brand">UNICAL WALK</div>
-        <p id="loading-text">Caricamento campus 3D…</p>
+        <p id="loading-text" role="status">Caricamento campus 3D…</p>
         <div class="progress-track"><div id="loading-bar"></div></div>
+        <div id="loading-detail"></div>
       </div>
     </div>
 
@@ -22,7 +23,7 @@
           <h1>UniCal Walk</h1>
           <span class="subtitle">Ponte Pietro Bucci · Arcavacata</span>
         </div>
-        <button id="toggle-hud" title="Comprimi pannello">−</button>
+        <button id="toggle-hud" title="Espandi / Comprimi pannello">−</button>
       </header>
 
       <div id="hud-body">
@@ -33,7 +34,12 @@
             <button id="mode-car" title="Tasto 2">🚗 Auto</button>
             <button id="mode-orbit" title="Tasto 3">🛸 Orbita</button>
           </div>
-          <p id="mode-hint" class="hint">WASD muovi · Click a terra per camminarci · V 1ª/3ª persona · Shift corri</p>
+          <p id="mode-hint" class="hint">Clicca sulla scena per mouse-look · ESC menù · M apri/chiudi · R respawn · Shift sprint · Spazio salta</p>
+        </section>
+
+        <section>
+          <div class="section-label">Sensibilità Mouse: <strong id="sens-label">1.0×</strong></div>
+          <input id="sens-slider" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
         </section>
 
         <section id="car-telemetry" class="telemetry hidden">
@@ -41,9 +47,15 @@
           <button id="reset-spawn" class="mini-btn">Respawn</button>
         </section>
 
-        <section id="omino-controls" class="telemetry">
-          <span>Vista: <strong id="view-label">3ª Persona</strong></span>
-          <button id="toggle-fpv" class="mini-btn">Cambia (V)</button>
+        <section id="omino-controls" class="telemetry-col">
+          <div class="telemetry">
+            <span>Vista: <strong id="view-label">1ª Persona</strong></span>
+            <button id="toggle-fpv" class="mini-btn">Cambia (V)</button>
+          </div>
+          <div class="btn-row">
+            <button id="lock-pointer-btn" class="mini-btn">🎯 Mouse Libero (F)</button>
+            <button id="reset-omino-btn" class="mini-btn">↺ Ingresso Sud</button>
+          </div>
         </section>
 
         <section>
@@ -85,8 +97,24 @@
       </div>
     </aside>
 
+    <div id="crosshair" aria-hidden="true"></div>
+    <div id="fps-prompt" class="hidden">Clicca sullo schermo per guardare col mouse · <strong>ESC</strong> per il menù · <strong>M</strong> menù · <strong>V</strong> 1ª/3ª · <strong>L</strong> Coperto/Scoperto</div>
+
+    <!-- Mobile / touch controls (hidden on desktop fine-pointer devices) -->
+    <div id="touch-controls" class="hidden" aria-hidden="true">
+      <div id="touch-stick-zone">
+        <div id="touch-stick-base">
+          <div id="touch-stick-knob"></div>
+        </div>
+      </div>
+      <div id="touch-actions">
+        <button id="touch-jump" type="button">Salta</button>
+        <button id="touch-fpv" type="button">1ª/3ª</button>
+      </div>
+    </div>
+
     <div id="minimap-wrap" title="Rotella: zoom · Trascina: sposta · Click: teletrasporta">
-      <div class="minimap-title">Mappa 3D · <span id="mm-zoom-btn" style="cursor:pointer;text-decoration:underline;">Centra</span></div>
+      <div class="minimap-title">Mappa 3D · <span id="mm-zoom-btn" style="cursor:pointer;text-decoration:underline;">Intera</span></div>
       <canvas id="minimap" width="210" height="240"></canvas>
     </div>
 

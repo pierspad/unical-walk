@@ -31,7 +31,7 @@ if [[ ! -f "exports/web/unical_campus.glb" || ! -f "web/public/models/unical_cam
   fi
 fi
 
-if [[ ! -d "web/node_modules" ]]; then
+if [[ ! -d "web/node_modules/three-mesh-bvh" || ! -d "web/node_modules/vite" ]]; then
   echo ">>> Installazione dipendenze web..."
   (cd web && npm install --no-audit --no-fund)
 fi

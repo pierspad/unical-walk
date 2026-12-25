@@ -151,6 +151,25 @@ def main() -> int:
         else:
             print(f"\nBridge corridor check: OK (0 buildings intruding within {min_clear:.2f} m of centerline)")
 
+        # Check the whole centreline against the actual solids below each
+        # crossing, including headroom above the highest sampled point.
+        roads = json.loads((bridge_path.parent / "roads.json").read_text())
+        by_id = {b["id"]: b for b in bldgs}
+        routes = {r["id"]: r for r in roads}
+        for way, block in ((31321562, 1279375197), (340920776, 259932481),
+                           (1159179710, 440912260), (1159179717, 440912260)):
+            building = by_id.get(f"w{block}")
+            route = routes.get(f"w{way}_0")
+            if not building or not route or not building.get("supports"):
+                errors.append(f"Missing ground passage for way {way} through {block}")
+                continue
+            line = LineString([p[:2] for p in route["points"]])
+            space = min(line.distance(Polygon(ring)) for ring in building["supports"])
+            headroom = building["soffit"] - max(pt[2] for pt in route["points"])
+            print(f"Passage {way}: lateral clearance {space:.2f} m, headroom >= {headroom:.2f} m before paving")
+            if space < route["width"] / 2 or headroom < 2.4:
+                errors.append(f"Restricted passage for way {way} through {block}")
+
         # Verify enterable Cubo presets sit flush on bridge deck (NOT underground!)
         prof = bdata["profile"]
         for preset in manifest.get("presets", []):

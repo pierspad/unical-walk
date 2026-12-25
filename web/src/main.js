@@ -1,18 +1,21 @@
+import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
+import { loadingProgress, paint } from "./loading.js";
 import "./styles.css";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 // --- DOM refs ---
 const canvas = document.querySelector("#scene-canvas");
-const loadingEl = document.querySelector("#loading");
-const loadingBar = document.querySelector("#loading-bar");
-const loadingText = document.querySelector("#loading-text");
 const presetListEl = document.querySelector("#preset-list");
 const zoneListEl = document.querySelector("#zone-list");
 const sunSlider = document.querySelector("#sun-slider");
 const sunLabel = document.querySelector("#sun-label");
+const sensSlider = document.querySelector("#sens-slider");
+const sensLabel = document.querySelector("#sens-label");
+const fpsPromptEl = document.querySelector("#fps-prompt");
 const modeOminoBtn = document.querySelector("#mode-omino");
 const modeCarBtn = document.querySelector("#mode-car");
 const modeOrbitBtn = document.querySelector("#mode-orbit");
@@ -22,6 +25,8 @@ const carSpeedEl = document.querySelector("#car-speed");
 const ominoControls = document.querySelector("#omino-controls");
 const viewLabelEl = document.querySelector("#view-label");
 const toggleFpvBtn = document.querySelector("#toggle-fpv");
+const lockPointerBtn = document.querySelector("#lock-pointer-btn");
+const resetOminoBtn = document.querySelector("#reset-omino-btn");
 const deckUpperBtn = document.querySelector("#deck-upper");
 const deckLowerBtn = document.querySelector("#deck-lower");
 const resetSpawnBtn = document.querySelector("#reset-spawn");
@@ -29,32 +34,55 @@ const statTris = document.querySelector("#stat-tris");
 const statFps = document.querySelector("#stat-fps");
 const hudEl = document.querySelector("#hud");
 const toggleHudBtn = document.querySelector("#toggle-hud");
+const crosshairEl = document.querySelector("#crosshair");
+const touchControlsEl = document.querySelector("#touch-controls");
+const touchStickZone = document.querySelector("#touch-stick-zone");
+const touchStickKnob = document.querySelector("#touch-stick-knob");
+const touchJumpBtn = document.querySelector("#touch-jump");
+const touchFpvBtn = document.querySelector("#touch-fpv");
 const minimap = document.querySelector("#minimap");
 const mmCtx = minimap.getContext("2d");
 const mmZoomBtn = document.querySelector("#mm-zoom-btn");
-// Interactive pan & zoom state for the live 3D orthographic minimap!
-let mmZoom = 1.0; // 1.0 = full campus, 0.12 = close-up block zoom
-let mmCenter = { x: 0, z: 0, initialized: false };
-mmZoomBtn?.addEventListener("click", (e) => {
-  e.stopPropagation();
-  const p = mode === "car" ? carState.pos : ominoState.pos;
-  if (mmZoom > 0.45) {
-    mmZoom = 0.25;
-    mmCenter.x = p.x;
-    mmCenter.z = p.z;
-    mmZoomBtn.textContent = "Intera";
-  } else {
-    mmZoom = 1.0;
-    const b = manifest?.terrain_bounds_gltf || { x_min: -650, x_max: 560, z_min: -820, z_max: 920 };
-    mmCenter.x = (b.x_min + b.x_max) * 0.5;
-    mmCenter.z = (b.z_min + b.z_max) * 0.5;
-    mmZoomBtn.textContent = "Centra";
-  }
-});
+
+// --- Mobile / touch detection ---
+const isTouchOrMobile =
+  window.innerWidth <= 768 ||
+  (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+
+if (isTouchOrMobile) {
+  hudEl.classList.add("collapsed");
+  toggleHudBtn.textContent = "+";
+}
 
 toggleHudBtn.addEventListener("click", () => {
   hudEl.classList.toggle("collapsed");
   toggleHudBtn.textContent = hudEl.classList.contains("collapsed") ? "+" : "−";
+});
+
+// --- Minimap pan & zoom state (centered & zero-void by default!) ---
+let mmZoom = 0.25; // 0.25 = crisp local campus zoom, 1.0 = max fit with zero void borders
+let mmFollowPlayer = true;
+let mmCenter = { x: 0, z: 0, initialized: false };
+
+function updateMmBtnLabel() {
+  if (!mmZoomBtn) return;
+  if (!mmFollowPlayer) mmZoomBtn.textContent = "Centra";
+  else if (mmZoom < 0.85) mmZoomBtn.textContent = "Intera";
+  else mmZoomBtn.textContent = "Vicino";
+}
+updateMmBtnLabel();
+
+mmZoomBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (!mmFollowPlayer) {
+    mmFollowPlayer = true;
+    mmZoom = 0.25;
+  } else if (mmZoom < 0.85) {
+    mmZoom = 1.0;
+  } else {
+    mmZoom = 0.25;
+  }
+  updateMmBtnLabel();
 });
 
 // --- Fast Renderer ---
@@ -63,20 +91,35 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.shadowMap.autoUpdate = false; // HUGE FPS win: update only when sun/player moves noticeably
+renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.06;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x88b4e3);
-scene.fog = new THREE.FogExp2(0xb6cde5, 0.00048);
+scene.fog = new THREE.FogExp2(0xb6cde5, 0.00046);
 
-// Real PBR environment reflections (PMREM) so glass, solar panels, metals & concrete bounce sky light
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.45;
+pmrem.dispose(); // Free temporary PMREM render targets immediately
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 9000);
+// Mouse look sensitivity (persisted to localStorage)
+let mouseSens = parseFloat(localStorage.getItem("unical_mouse_sens") || "1.0");
+if (!Number.isFinite(mouseSens)) mouseSens = 1.0;
+if (sensSlider && sensLabel) {
+  sensSlider.value = String(mouseSens);
+  sensLabel.textContent = `${mouseSens.toFixed(1)}×`;
+  sensSlider.addEventListener("input", () => {
+    mouseSens = parseFloat(sensSlider.value);
+    sensLabel.textContent = `${mouseSens.toFixed(1)}×`;
+    localStorage.setItem("unical_mouse_sens", String(mouseSens));
+  });
+}
+
+const BASE_FOV = 58;
+const SPRINT_FOV = 69;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.18, 9000);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 orbit.dampingFactor = 0.08;
@@ -85,7 +128,7 @@ orbit.minDistance = 1.0;
 orbit.zoomSpeed = 1.45;
 orbit.panSpeed = 1.1;
 
-// Lightweight gradient sky dome (10x faster than full Rayleigh/Mie Sky shader)
+// Lightweight gradient sky dome
 const skyGeo = new THREE.SphereGeometry(2800, 16, 10);
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
@@ -115,11 +158,11 @@ const skyMat = new THREE.ShaderMaterial({
 });
 scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-// --- Lighting (compact shadow frustum follows player/car!) ---
-const hemiLight = new THREE.HemisphereLight(0xd2e6ff, 0x6c7a5a, 0.85);
+// --- Lighting ---
+const hemiLight = new THREE.HemisphereLight(0xd2e6ff, 0x6c7a5a, 0.88);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff2dc, 2.7);
+const sunLight = new THREE.DirectionalLight(0xfff2dc, 2.75);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(1024, 1024);
 sunLight.shadow.camera.near = 20;
@@ -167,9 +210,257 @@ function updateSun(hourFloat) {
 sunSlider.addEventListener("input", () => updateSun(parseFloat(sunSlider.value)));
 updateSun(parseFloat(sunSlider.value));
 
+// --- Animated 3D Instanced Grass ---
+let grassMesh = null;
+let currentQuality = "med";
+const grassUniforms = { uTime: { value: 0 } };
+
+function pointInPoly2D(x, z, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], zi = poly[i][1];
+    const xj = poly[j][0], zj = poly[j][1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-8) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function buildInstancedGrass(zones) {
+  if (!zones || !zones.length || !terrainMeshes.length) return;
+  if (grassMesh) {
+    scene.remove(grassMesh);
+    grassMesh.geometry.dispose();
+    grassMesh.material.dispose();
+    grassMesh = null;
+  }
+
+  // Single crossed-quad tuft (4 triangles total)
+  const positions = new Float32Array([
+    -0.18, 0.0, 0.0,   0.18, 0.0, 0.0,   0.04, 0.42, 0.03,
+    -0.18, 0.0, 0.0,   0.04, 0.42, 0.03, -0.05, 0.44, -0.02,
+     0.0, 0.0, -0.18,  0.0, 0.0, 0.18,   -0.02, 0.40, 0.04,
+     0.0, 0.0, -0.18, -0.02, 0.40, 0.04,  0.03, 0.45, -0.05,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    side: THREE.DoubleSide,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = grassUniforms.uTime;
+    shader.vertexShader = `uniform float uTime;\n` + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+       float hFrac = clamp(position.y / 0.45, 0.0, 1.0);
+       float sway = sin(uTime * 1.9 + instanceMatrix[3].x * 0.18 + instanceMatrix[3].z * 0.14) * 0.085;
+       transformed.x += sway * hFrac * hFrac;
+       transformed.z += sway * 0.45 * hFrac * hFrac;`
+    );
+  };
+
+  // Weighted sample points favoring priority 1 (UNICAL South Lawn) & priority 2 (near bridge)
+  const MAX_TUFTS = 6500;
+  const pts = [];
+  const tempRay = new THREE.Raycaster();
+  tempRay.firstHitOnly = true;
+  const tempOrig = new THREE.Vector3();
+  const tempDown = new THREE.Vector3(0, -1, 0);
+
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const ordered = [...zones].sort((a, b) => (a.priority || 3) - (b.priority || 3));
+  for (const z of ordered) {
+    if (pts.length >= MAX_TUFTS) break;
+    const poly = z.polygon;
+    if (!poly || poly.length < 3) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [px, pz] of poly) {
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (pz < z0) z0 = pz;
+      if (pz > z1) z1 = pz;
+    }
+    const target = z.priority === 1 ? 1400 : z.priority === 2 ? 420 : 180;
+    let placed = 0;
+    let tries = 0;
+    while (placed < target && tries < target * 4 && pts.length < MAX_TUFTS) {
+      tries++;
+      const gx = x0 + rand() * (x1 - x0);
+      const gz = z0 + rand() * (z1 - z0);
+      if (!pointInPoly2D(gx, gz, poly)) continue;
+      tempOrig.set(gx, 220, gz);
+      tempRay.set(tempOrig, tempDown);
+      tempRay.far = 320;
+      const hits = tempRay.intersectObjects(terrainMeshes, false);
+      if (!hits.length) continue;
+      pts.push({
+        x: gx,
+        y: hits[0].point.y - 0.03,
+        z: gz,
+        s: 0.72 + rand() * 0.92,
+        ry: rand() * Math.PI * 2,
+        shade: rand(),
+      });
+      placed++;
+    }
+  }
+
+  if (!pts.length) return;
+  grassMesh = new THREE.InstancedMesh(geo, mat, pts.length);
+  grassMesh.castShadow = false;
+  grassMesh.receiveShadow = false;
+  grassMesh.frustumCulled = false;
+
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.ry, 0);
+    dummy.scale.set(p.s, p.s * (0.75 + p.shade * 0.5), p.s);
+    dummy.updateMatrix();
+    grassMesh.setMatrixAt(i, dummy.matrix);
+    col.setRGB(
+      0.20 + p.shade * 0.14,
+      0.42 + p.shade * 0.18,
+      0.11 + p.shade * 0.08
+    );
+    grassMesh.setColorAt(i, col);
+  }
+  grassMesh.instanceMatrix.needsUpdate = true;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  grassMesh.visible = currentQuality !== "low";
+  scene.add(grassMesh);
+}
+
+// --- Spatial Chunked THREE.LOD + InstancedMesh Tree System ---
+let treesRootGroup = null;
+const treeLodNodes = [];
+
+function buildSpatialLodTrees(root, treeInstances) {
+  if (!treeInstances || !treeInstances.length) return null;
+  const protoNames = [
+    ["Proto_Tree_Oak_LOD0", "Proto_Tree_Oak_LOD1"],
+    ["Proto_Tree_Pine_LOD0", "Proto_Tree_Pine_LOD1"],
+    ["Proto_Tree_Cypress_LOD0", "Proto_Tree_Cypress_LOD1"],
+  ];
+
+  function extractParts(name) {
+    const obj = root.getObjectByName(name);
+    if (!obj) return [];
+    const parts = [];
+    if (obj.isMesh) {
+      parts.push({ geo: obj.geometry, mat: obj.material });
+    } else {
+      obj.traverse((c) => {
+        if (c.isMesh) parts.push({ geo: c.geometry, mat: c.material });
+      });
+    }
+    obj.visible = false;
+    return parts;
+  }
+
+  const protos = protoNames.map(([n0, n1]) => ({
+    lod0: extractParts(n0),
+    lod1: extractParts(n1),
+  }));
+  if (protos.every((p) => !p.lod0.length && !p.lod1.length)) return null;
+
+  // Partition 650 instances into 140m x 140m spatial chunks for frustum + LOD culling
+  const CHUNK = 140;
+  const cells = new Map();
+  for (const inst of treeInstances) {
+    const [tx, ty, tz, yaw, scale, kindIdx] = inst;
+    const cx = Math.floor(tx / CHUNK);
+    const cz = Math.floor(tz / CHUNK);
+    const key = `${cx}_${cz}`;
+    if (!cells.has(key)) cells.set(key, { cx: (cx + 0.5) * CHUNK, cz: (cz + 0.5) * CHUNK, items: [] });
+    cells.get(key).items.push({ tx, ty, tz, yaw, scale, kindIdx });
+  }
+
+  const group = new THREE.Group();
+  group.name = "UniCal_Trees_LOD";
+  treeLodNodes.length = 0;
+
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+  const lodDist = currentQuality === "low" ? 120 : 175;
+
+  for (const cell of cells.values()) {
+    const lod = new THREE.LOD();
+    const avgY = cell.items.reduce((acc, it) => acc + it.ty, 0) / cell.items.length;
+    lod.position.set(cell.cx, avgY, cell.cz);
+
+    const g0 = new THREE.Group();
+    const g1 = new THREE.Group();
+
+    // Group items inside this cell by tree species
+    const byKind = [[], [], []];
+    for (const it of cell.items) {
+      byKind[Math.min(2, Math.max(0, it.kindIdx | 0))].push(it);
+    }
+
+    for (let k = 0; k < 3; k++) {
+      const list = byKind[k];
+      if (!list.length) continue;
+      const p0 = protos[k].lod0;
+      const p1 = protos[k].lod1.length ? protos[k].lod1 : p0;
+
+      const makeBatch = (parts, targetGroup) => {
+        for (const { geo, mat } of parts) {
+          const im = new THREE.InstancedMesh(geo, mat, list.length);
+          im.castShadow = false;
+          im.receiveShadow = false;
+          for (let i = 0; i < list.length; i++) {
+            const it = list[i];
+            dummy.position.set(it.tx - cell.cx, it.ty - avgY, it.tz - cell.cz);
+            dummy.rotation.set(0, it.yaw, 0);
+            dummy.scale.setScalar(it.scale);
+            dummy.updateMatrix();
+            im.setMatrixAt(i, dummy.matrix);
+            const v = 0.88 + ((i * 37 + Math.abs(Math.round(it.tx))) % 25) * 0.01;
+            tint.setRGB(v, v, v);
+            im.setColorAt(i, tint);
+          }
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          targetGroup.add(im);
+        }
+      };
+      makeBatch(p0, g0);
+      makeBatch(p1, g1);
+    }
+
+    lod.addLevel(g0, 0);
+    lod.addLevel(g1, lodDist);
+    group.add(lod);
+    treeLodNodes.push(lod);
+  }
+
+  scene.add(group);
+  treesRootGroup = group;
+  return group;
+}
+
 // Quality presets
 function setQuality(q) {
+  currentQuality = q;
   document.querySelectorAll("[data-q]").forEach((b) => b.classList.toggle("active", b.dataset.q === q));
+  if (grassMesh) grassMesh.visible = q !== "low";
+  const nextLodDist = q === "low" ? 120 : 175;
+  for (const lod of treeLodNodes) {
+    if (lod.levels[1]) lod.levels[1].distance = nextLodDist;
+  }
   if (q === "low") {
     renderer.setPixelRatio(1.0);
     renderer.shadowMap.enabled = false;
@@ -191,40 +482,137 @@ function setQuality(q) {
 }
 document.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => setQuality(b.dataset.q)));
 
-// --- Stylized 3D Omino (Google Maps explorer!) ---
+// --- Realistic Articulated 3D Omino (~1.75 m university student) ---
 function createOmino() {
-  const group = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.7 });
-  const hoodie = new THREE.MeshStandardMaterial({ color: 0xb84a39, roughness: 0.75 }); // UniCal terracotta!
-  const pants = new THREE.MeshStandardMaterial({ color: 0x263242, roughness: 0.85 });
-  const shoe = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.8 });
+  const root = new THREE.Group();
+  const body = new THREE.Group(); // tilts forward when sprinting / tucks when jumping
+  root.add(body);
 
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), pants);
-  legL.position.set(-0.12, 0.42, 0);
-  const legR = legL.clone();
-  legR.position.x = 0.12;
-  const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.12, 0.28), shoe);
-  shoeL.position.set(0, -0.36, 0.05);
-  legL.add(shoeL);
-  legR.add(shoeL.clone());
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe8b896, roughness: 0.62 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x2a1f18, roughness: 0.85 });
+  const hoodieMat = new THREE.MeshStandardMaterial({ color: 0xb84a39, roughness: 0.78 }); // UniCal terracotta
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0x993a2b, roughness: 0.82 });
+  const jeansMat = new THREE.MeshStandardMaterial({ color: 0x263447, roughness: 0.88 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.72 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e6, roughness: 0.78 });
+  const packMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.80 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x15181c });
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.26), hoodie);
-  torso.position.y = 1.08;
+  // Torso (tapered athletic hoodie + hips)
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.135, 0.14, 12), jeansMat);
+  pelvis.scale.set(1.12, 1.0, 0.76);
+  pelvis.position.set(0, 0.88, 0);
+  body.add(pelvis);
 
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.56, 0.15), hoodie);
-  armL.position.set(-0.32, 1.08, 0);
-  const armR = armL.clone();
-  armR.position.x = 0.32;
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.148, 0.46, 14), hoodieMat);
+  torso.scale.set(1.16, 1.0, 0.72);
+  torso.position.set(0, 1.17, 0);
+  body.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), skin);
-  head.position.y = 1.59;
+  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.045, 8, 14), collarMat);
+  hood.rotation.x = Math.PI * 0.48;
+  hood.position.set(0, 1.40, -0.02);
+  body.add(hood);
 
-  group.add(legL, legR, torso, armL, armR, head);
-  group.traverse((m) => {
+  // University backpack on back (-Z is back when facing +Z)
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.14), packMat);
+  pack.position.set(0, 1.19, -0.17);
+  body.add(pack);
+  const packPocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.05), collarMat);
+  packPocket.position.set(0, 1.09, -0.25);
+  body.add(packPocket);
+
+  // Neck & sculpted head
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.064, 0.09, 10), skinMat);
+  neck.position.set(0, 1.44, 0);
+  body.add(neck);
+
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 1.59, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 14), skinMat);
+  head.scale.set(0.92, 1.08, 0.98);
+  headPivot.add(head);
+
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.130, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat
+  );
+  hair.scale.set(0.95, 1.08, 1.02);
+  hair.position.set(0, 0.015, -0.012);
+  headPivot.add(hair);
+
+  // Ears, eyes & subtle brows (+Z is forward!)
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), skinMat);
+    ear.position.set(sx * 0.114, -0.01, -0.005);
+    headPivot.add(ear);
+
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), eyeMat);
+    eye.position.set(sx * 0.042, 0.018, 0.112);
+    headPivot.add(eye);
+
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.009, 0.01), hairMat);
+    brow.position.set(sx * 0.042, 0.044, 0.113);
+    headPivot.add(brow);
+  }
+  body.add(headPivot);
+
+  // Articulated legs (hip pivot -> thigh -> knee pivot -> shin -> rounded sneaker)
+  function makeLeg(sideX) {
+    const hip = new THREE.Group();
+    hip.position.set(sideX, 0.85, 0);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.066, 0.40, 10), jeansMat);
+    thigh.position.y = -0.20;
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.40, 0);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.048, 0.37, 10), jeansMat);
+    shin.position.y = -0.185;
+    knee.add(shin);
+
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.075, 0.22), shoeMat);
+    foot.position.set(0, -0.40, 0.045);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.028, 0.232), soleMat);
+    sole.position.set(0, -0.436, 0.045);
+    knee.add(foot, sole);
+
+    hip.add(knee);
+    body.add(hip);
+    return { hip, knee };
+  }
+
+  // Articulated arms (shoulder pivot -> upper arm -> elbow pivot -> forearm -> hand)
+  function makeArm(sideX) {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(sideX, 1.36, 0);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.29, 10), hoodieMat);
+    upper.position.y = -0.145;
+    shoulder.add(upper);
+
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.28, 0);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.036, 0.25, 10), hoodieMat);
+    forearm.position.y = -0.125;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), skinMat);
+    hand.position.y = -0.26;
+    elbow.add(forearm, hand);
+
+    shoulder.add(elbow);
+    body.add(shoulder);
+    return { shoulder, elbow };
+  }
+
+  const legL = makeLeg(-0.10);
+  const legR = makeLeg(0.10);
+  const armL = makeArm(-0.245);
+  const armR = makeArm(0.245);
+
+  root.traverse((m) => {
     if (m.isMesh) m.castShadow = true;
   });
-  group.userData = { legL, legR, armL, armR, walkPhase: 0 };
-  return group;
+  root.userData = { body, legL, legR, armL, armR, walkPhase: 0 };
+  return root;
 }
 
 // --- Stylized 3D Compact Car ---
@@ -287,21 +675,27 @@ scene.add(markerRing);
 
 // --- State ---
 let mode = "omino"; // 'omino' | 'car' | 'orbit'
-let fpv = false;
+let fpv = true; // 1st person DEFAULT!
 let walkableMeshes = [];
+let terrainMeshes = [];
 let manifest = null;
 const raycaster = new THREE.Raycaster();
-const downDir = new THREE.Vector3(0, -1, 0);
+raycaster.firstHitOnly = true;
+const _rayOrigin = new THREE.Vector3();
+const _downDir = new THREE.Vector3(0, -1, 0);
+const _upDir = new THREE.Vector3(0, 1, 0);
 
 const ominoState = {
   pos: new THREE.Vector3(0, 25, 0),
+  vel: new THREE.Vector3(0, 0, 0), // smooth horizontal velocity!
   yaw: 0,
   velY: 0,
   grounded: true,
   camYaw: 0,
-  camPitch: 0.28,
-  camDist: 8.5,
+  camPitch: 0.02, // level horizon in FPV
+  camDist: 7.5,
   targetWalk: null,
+  bobPhase: 0,
 };
 
 const carState = {
@@ -312,87 +706,175 @@ const carState = {
   camYawOffset: 0,
 };
 
+// Touch joystick state
+const touchStick = { active: false, id: null, dx: 0, dy: 0, sprint: false };
+let touchJumpQueued = false;
+
 let currentDeck = "upper"; // 'upper' (Ponte Scoperto) | 'lower' (Ponte Coperto)
-function setDeckLevel(level) {
+function syncDeckButtons(level) {
   currentDeck = level;
   deckUpperBtn?.classList.toggle("active", level === "upper");
   deckLowerBtn?.classList.toggle("active", level === "lower");
+}
+
+function ceilingHeightAt(x, y, z, maxDist = 6.0) {
+  if (!walkableMeshes.length) return null;
+  _rayOrigin.set(x, y + 0.45, z);
+  raycaster.set(_rayOrigin, _upDir);
+  raycaster.near = 0.05;
+  raycaster.far = maxDist;
+  const hits = raycaster.intersectObjects(walkableMeshes, false);
+  return hits.length ? hits[0].point.y : null;
+}
+
+function groundHeightAt(x, z, fromY = 260) {
+  if (!walkableMeshes.length) return null;
+  _rayOrigin.set(x, fromY, z);
+  raycaster.set(_rayOrigin, _downDir);
+  raycaster.near = 0.01;
+  raycaster.far = Math.max(80, fromY + 120);
+  const hits = raycaster.intersectObjects(walkableMeshes, false);
+  return hits.length ? hits[0].point.y : null;
+}
+
+function deckAt(pos) {
+  if (!manifest?.deck_profile) return null;
+  const {start, end} = manifest.bridge_spine_gltf;
+  const dx = end[0]-start[0], dz = end[2]-start[2];
+  const len = Math.hypot(dx, dz);
+  const x = pos.x-start[0], z = pos.z-start[2];
+  const s = (x*dx+z*dz)/len;
+  const lateral = (z*dx-x*dz)/len;
+  if (s < 0 || s > len || Math.abs(lateral) > manifest.deck_width/2) return null;
+  const rows = manifest.deck_profile;
+  const i = rows.findIndex(row => row[0] >= s);
+  if (i < 0) return null;
+  const [s0,h0,g0] = rows[Math.max(0,i-1)], [s1,h1,g1] = rows[i];
+  const upper = THREE.MathUtils.lerp(h0,h1,(s-s0)/(s1-s0 || 1));
+  const drop = manifest.deck_drop;
+  const lower = s >= 61 && Math.min(h0-g0,h1-g1) >= drop ? upper-drop : null;
+  return {upper, lower, lateral, dx:dx/len, dz:dz/len};
+}
+
+function setDeckLevel(level) {
+  if (!ready) return;
   const isCar = mode === "car";
-  const targetPos = isCar ? carState.pos : ominoState.pos;
-  const fallback = level === "lower" ? manifest?.spawns?.omino_covered : manifest?.spawns?.omino;
-  // Move strictly below upper deck when switching to 'lower' so raycast hits the covered deck!
-  const probeY = level === "lower" ? targetPos.y - 1.2 : targetPos.y + 18.0;
-  let gy = groundHeightAt(targetPos.x, targetPos.z, probeY);
-  if (gy === null || (level === "lower" && Math.abs(gy - targetPos.y) < 1.0)) {
-    // Fallback to center covered bridge spawn if user isn't currently on the bridge spine
-    if (fallback) {
-      targetPos.set(fallback.pos[0], fallback.pos[1], fallback.pos[2]);
-      const yaw = Math.atan2(fallback.heading[0], fallback.heading[2]);
-      if (isCar) carState.yaw = yaw;
-      else {
-        ominoState.yaw = yaw;
-        ominoState.camYaw = yaw + Math.PI;
-      }
-      refreshShadow(targetPos, true);
-      return;
-    }
+  const pos = isCar ? carState.pos : ominoState.pos;
+  const deck = deckAt(pos);
+  if (deck?.[level] != null) {
+    pos.x += deck.dz*deck.lateral;
+    pos.z -= deck.dx*deck.lateral;
+    pos.y = deck[level] + .1;
   } else {
-    targetPos.y = gy + 0.05;
+    const spawn = level === "lower" ? manifest.spawns.omino_covered :
+      manifest.presets.find(p => p.id === "bridge_mid");
+    pos.fromArray(spawn.pos);
   }
-  if (!isCar) {
+  pos.y = groundHeightAt(pos.x, pos.z, pos.y+.4) ?? pos.y;
+  syncDeckButtons(level);
+  if (isCar) carState.speed = 0;
+  else {
+    ominoState.vel.set(0,0,0);
     ominoState.velY = 0;
     ominoState.grounded = true;
     ominoState.targetWalk = null;
-  } else {
-    carState.speed = 0;
   }
-  refreshShadow(targetPos, true);
+  refreshShadow(pos, true);
 }
 deckUpperBtn?.addEventListener("click", () => setDeckLevel("upper"));
 deckLowerBtn?.addEventListener("click", () => setDeckLevel("lower"));
 
+// --- Pointer Lock (smooth desktop FPS look!) ---
+let pointerLocked = false;
+function togglePointerLock() {
+  if (document.pointerLockElement === renderer.domElement) {
+    document.exitPointerLock?.();
+  } else if (mode === "omino") {
+    renderer.domElement.requestPointerLock?.();
+  }
+}
+function updateFpsPrompt() {
+  const show = !isTouchOrMobile && mode === "omino" && !pointerLocked;
+  fpsPromptEl?.classList.toggle("hidden", !show);
+}
+
+document.addEventListener("pointerlockchange", () => {
+  pointerLocked = document.pointerLockElement === renderer.domElement;
+  crosshairEl?.classList.toggle("visible", pointerLocked && mode === "omino" && fpv);
+  updateFpsPrompt();
+  if (lockPointerBtn) {
+    lockPointerBtn.textContent = pointerLocked ? "Esci Mouse (Esc)" : "🎯 Mouse Libero (F)";
+    lockPointerBtn.classList.toggle("active", pointerLocked);
+  }
+});
+lockPointerBtn?.addEventListener("click", togglePointerLock);
+
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
+  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+    e.preventDefault();
+  }
   keys.add(e.code);
   if (e.code === "Digit1") setMode("omino");
   if (e.code === "Digit2") setMode("car");
   if (e.code === "Digit3") setMode("orbit");
   if (e.code === "KeyV" && mode === "omino") toggleFpv();
+  if (e.code === "KeyF" && mode === "omino") togglePointerLock();
+  if (e.code === "KeyM") {
+    hudEl.classList.toggle("collapsed");
+    toggleHudBtn.textContent = hudEl.classList.contains("collapsed") ? "+" : "−";
+  }
+  if (e.code === "KeyR") resetActiveSpawn();
   if (e.code === "KeyL") setDeckLevel(currentDeck === "upper" ? "lower" : "upper");
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
-// Compact building AABB collision resolver so Omino & Car slide off walls instead of ghosting through Cubi
-function resolveBuildingCollision(pos, radius = 0.6) {
-  const cols = manifest?.colliders;
-  if (!cols || !cols.length) return;
-  for (let i = 0; i < cols.length; i++) {
-    const [x0, z0, x1, z1, y0, y1] = cols[i];
-    if (pos.y < y0 - 0.5 || pos.y > y1 + 0.5) continue;
-    const cx = THREE.MathUtils.clamp(pos.x, x0, x1);
-    const cz = THREE.MathUtils.clamp(pos.z, z0, z1);
-    const dx = pos.x - cx;
-    const dz = pos.z - cz;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < radius * radius) {
-      if (d2 > 1e-6) {
-        const d = Math.sqrt(d2);
-        const push = radius - d;
-        pos.x += (dx / d) * push;
-        pos.z += (dz / d) * push;
-      } else {
-        // Inside box: push out along nearest edge
-        const dl = pos.x - x0, dr = x1 - pos.x, dt = pos.z - z0, db = z1 - pos.z;
-        const m = Math.min(dl, dr, dt, db);
-        if (m === dl) pos.x = x0 - radius;
-        else if (m === dr) pos.x = x1 + radius;
-        else if (m === dt) pos.z = z0 - radius;
-        else pos.z = z1 + radius;
+// Include the maximum car clearance on both sides of each cell boundary.
+const wallCells = new Map();
+const cell = value => Math.floor(value / 24);
+function indexWalls(walls) {
+  wallCells.clear();
+  for (const wall of walls) {
+    const [ax,az,bx,bz] = wall;
+    for (let x = cell(Math.min(ax,bx)-2); x <= cell(Math.max(ax,bx)+2); x++) {
+      for (let z = cell(Math.min(az,bz)-2); z <= cell(Math.max(az,bz)+2); z++) {
+        const key = x + "," + z;
+        if (!wallCells.has(key)) wallCells.set(key, []);
+        wallCells.get(key).push(wall);
       }
     }
   }
-  // Wall-segment colliders for ENTERABLE Cubi (leaves front entrance doorway OPEN!)
-  const walls = manifest?.wall_colliders;
+}
+
+function resolveBuildingCollision(pos, radius = 0.55) {
+  const cols = manifest?.colliders;
+  if (cols && cols.length) {
+    for (let i = 0; i < cols.length; i++) {
+      const [x0, z0, x1, z1, y0, y1] = cols[i];
+      if (pos.y < y0 - 0.5 || pos.y > y1 + 0.5) continue;
+      const cx = THREE.MathUtils.clamp(pos.x, x0, x1);
+      const cz = THREE.MathUtils.clamp(pos.z, z0, z1);
+      const dx = pos.x - cx;
+      const dz = pos.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < radius * radius) {
+        if (d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          const push = radius - d;
+          pos.x += (dx / d) * push;
+          pos.z += (dz / d) * push;
+        } else {
+          const dl = pos.x - x0, dr = x1 - pos.x, dt = pos.z - z0, db = z1 - pos.z;
+          const m = Math.min(dl, dr, dt, db);
+          if (m === dl) pos.x = x0 - radius;
+          else if (m === dr) pos.x = x1 + radius;
+          else if (m === dt) pos.z = z0 - radius;
+          else pos.z = z1 + radius;
+        }
+      }
+    }
+  }
+  const walls = wallCells.get(cell(pos.x) + "," + cell(pos.z));
   if (walls && walls.length) {
     for (let i = 0; i < walls.length; i++) {
       const [ax, az, bx, bz, y0, y1] = walls[i];
@@ -415,20 +897,22 @@ function resolveBuildingCollision(pos, radius = 0.6) {
   }
 }
 
-function groundHeightAt(x, z, fromY = 260) {
-  if (!walkableMeshes.length) return null;
-  raycaster.set(new THREE.Vector3(x, fromY, z), downDir);
-  raycaster.far = fromY + 120;
-  const hits = raycaster.intersectObjects(walkableMeshes, false);
-  return hits.length ? hits[0].point.y : null;
-}
-
 function toggleFpv() {
   fpv = !fpv;
   viewLabelEl.textContent = fpv ? "1ª Persona" : "3ª Persona";
   omino.visible = !fpv && mode === "omino";
+  ominoState.camPitch = fpv ? 0.02 : 0.25;
+  crosshairEl?.classList.toggle("visible", pointerLocked && mode === "omino" && fpv);
 }
 toggleFpvBtn.addEventListener("click", toggleFpv);
+touchFpvBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (mode === "omino") toggleFpv();
+});
+touchJumpBtn?.addEventListener("pointerdown", (e) => {
+  e.stopPropagation();
+  touchJumpQueued = true;
+});
 
 function setMode(next) {
   mode = next;
@@ -441,12 +925,17 @@ function setMode(next) {
   omino.visible = mode === "omino" && !fpv;
   car.visible = mode === "car";
   markerRing.visible = false;
+  touchControlsEl?.classList.toggle("hidden", !isTouchOrMobile || mode === "orbit");
+  crosshairEl?.classList.toggle("visible", pointerLocked && mode === "omino" && fpv);
+  updateFpsPrompt();
 
   if (mode === "omino") {
-    modeHint.textContent = "WASD muovi · Click a terra per camminarci · V 1ª/3ª · Shift corri · Trascina camera";
+    modeHint.textContent = "Clicca sulla scena per mouse-look · ESC menù · M apri/chiudi · R respawn · Shift sprint · Spazio salta";
   } else if (mode === "car") {
+    if (document.pointerLockElement) document.exitPointerLock?.();
     modeHint.textContent = "W/S accelera-frena · A/D sterza · Spazio freno a mano · Shift boost";
   } else {
+    if (document.pointerLockElement) document.exitPointerLock?.();
     modeHint.textContent = "Trascina ruota · Rotella zoom · Destro pan";
     const target = car.visible ? car.position : omino.position;
     orbit.target.copy(target);
@@ -459,6 +948,24 @@ modeOminoBtn.addEventListener("click", () => setMode("omino"));
 modeCarBtn.addEventListener("click", () => setMode("car"));
 modeOrbitBtn.addEventListener("click", () => setMode("orbit"));
 
+function resetOminoToSouth() {
+  if (!manifest?.spawns?.omino) return;
+  const s = manifest.spawns.omino;
+  const gy = groundHeightAt(s.pos[0], s.pos[2], s.pos[1] + 25) ?? s.pos[1];
+  ominoState.pos.set(s.pos[0], gy, s.pos[2]);
+  ominoState.vel.set(0, 0, 0);
+  ominoState.velY = 0;
+  ominoState.grounded = true;
+  ominoState.yaw = Math.atan2(s.heading[0], s.heading[2]);
+  ominoState.camYaw = ominoState.yaw + Math.PI;
+  ominoState.camPitch = fpv ? 0.02 : 0.25;
+  ominoState.targetWalk = null;
+  omino.position.copy(ominoState.pos);
+  syncDeckButtons("upper");
+  refreshShadow(ominoState.pos, true);
+}
+resetOminoBtn?.addEventListener("click", resetOminoToSouth);
+
 function resetActiveSpawn() {
   if (!manifest?.spawns) return;
   if (mode === "car") {
@@ -470,19 +977,60 @@ function resetActiveSpawn() {
     car.position.copy(carState.pos);
     refreshShadow(carState.pos, true);
   } else {
-    const s = manifest.spawns.omino;
-    const gy = groundHeightAt(s.pos[0], s.pos[2], s.pos[1] + 25) ?? s.pos[1];
-    ominoState.pos.set(s.pos[0], gy, s.pos[2]);
-    ominoState.yaw = Math.atan2(s.heading[0], s.heading[2]);
-    ominoState.camYaw = ominoState.yaw + Math.PI;
-    ominoState.targetWalk = null;
-    omino.position.copy(ominoState.pos);
-    refreshShadow(ominoState.pos, true);
+    resetOminoToSouth();
   }
 }
-resetSpawnBtn.addEventListener("click", resetActiveSpawn);
+resetSpawnBtn?.addEventListener("click", resetActiveSpawn);
 
-// Mouse drag camera look + click-to-walk on ground/bridge
+// --- Touch Virtual Thumbstick ---
+if (touchStickZone && touchStickKnob) {
+  const MAX_R = 38;
+  function updateStick(clientX, clientY) {
+    const rect = touchStickZone.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > MAX_R) {
+      dx = (dx / dist) * MAX_R;
+      dy = (dy / dist) * MAX_R;
+    }
+    touchStickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    touchStick.dx = dx / MAX_R;
+    touchStick.dy = dy / MAX_R;
+    touchStick.sprint = dist >= MAX_R * 0.78;
+  }
+  touchStickZone.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    touchStick.active = true;
+    touchStick.id = t.identifier;
+    updateStick(t.clientX, t.clientY);
+  }, { passive: false });
+  touchStickZone.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchStick.id) updateStick(t.clientX, t.clientY);
+    }
+  }, { passive: false });
+  const endStick = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchStick.id) {
+        touchStick.active = false;
+        touchStick.id = null;
+        touchStick.dx = 0;
+        touchStick.dy = 0;
+        touchStick.sprint = false;
+        touchStickKnob.style.transform = "translate(0px, 0px)";
+      }
+    }
+  };
+  touchStickZone.addEventListener("touchend", endStick);
+  touchStickZone.addEventListener("touchcancel", endStick);
+}
+
+// --- Mouse drag / Pointer-lock camera look + click-to-walk ---
 let dragging = false;
 let dragMoved = 0;
 let lastX = 0;
@@ -490,7 +1038,13 @@ let lastY = 0;
 const ptrNdc = new THREE.Vector2();
 
 renderer.domElement.addEventListener("pointerdown", (e) => {
-  if (mode === "orbit" || e.button !== 0) return;
+  if (mode === "orbit" || e.button !== 0 || pointerLocked) return;
+  // On desktop in Omino mode, clicking the 3D scene immediately locks the mouse for FPS look!
+  // Pressing ESC releases the mouse to use the HUD menu; clicking back on the canvas resumes.
+  if (!isTouchOrMobile && mode === "omino") {
+    renderer.domElement.requestPointerLock?.();
+    return;
+  }
   dragging = true;
   dragMoved = 0;
   lastX = e.clientX;
@@ -499,8 +1053,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
 window.addEventListener("pointerup", (e) => {
   if (!dragging) return;
   dragging = false;
-  // Click-to-walk in Omino mode (like Google Maps!)
-  if (mode === "omino" && dragMoved < 6 && walkableMeshes.length) {
+  if (mode === "omino" && dragMoved < 6 && walkableMeshes.length && !isTouchOrMobile) {
     ptrNdc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
     raycaster.setFromCamera(ptrNdc, camera);
     raycaster.far = 650;
@@ -513,42 +1066,76 @@ window.addEventListener("pointerup", (e) => {
   }
 });
 window.addEventListener("pointermove", (e) => {
-  if (!dragging) return;
-  const dx = e.clientX - lastX;
-  const dy = e.clientY - lastY;
-  dragMoved += Math.hypot(dx, dy);
-  lastX = e.clientX;
-  lastY = e.clientY;
+  let dx = 0, dy = 0;
+  if (pointerLocked) {
+    dx = e.movementX || 0;
+    dy = e.movementY || 0;
+  } else if (dragging) {
+    dx = e.clientX - lastX;
+    dy = e.clientY - lastY;
+    dragMoved += Math.hypot(dx, dy);
+    lastX = e.clientX;
+    lastY = e.clientY;
+  } else {
+    return;
+  }
+  const sens = (pointerLocked ? 0.0024 : 0.0044) * mouseSens;
   if (mode === "omino") {
-    ominoState.camYaw -= dx * 0.0042;
-    ominoState.camPitch = THREE.MathUtils.clamp(ominoState.camPitch + dy * 0.0038, -0.35, 1.15);
+    ominoState.camYaw -= dx * sens;
+    ominoState.camPitch = THREE.MathUtils.clamp(ominoState.camPitch + dy * sens, -1.25, 1.25);
   } else if (mode === "car") {
-    carState.camYawOffset -= dx * 0.004;
+    carState.camYawOffset -= dx * sens;
   }
 });
 renderer.domElement.addEventListener("wheel", (e) => {
-  if (mode === "omino") {
+  if (mode === "omino" && !fpv) {
     ominoState.camDist = THREE.MathUtils.clamp(ominoState.camDist + e.deltaY * 0.015, 2.2, 34);
   }
 }, { passive: true });
 
-// --- Real 3D Top-Down Orthographic Minimap Camera (low-overhead scissor viewport!) ---
-const miniCam = new THREE.OrthographicCamera(-650, 650, 820, -820, 10, 1200);
+// --- Real 3D Top-Down Orthographic Minimap (centered & STRICTLY ZERO void borders!) ---
+const miniCam = new THREE.OrthographicCamera(-300, 300, 300, -300, 10, 1200);
 miniCam.up.set(0, 0, -1); // North-up
 
+function syncMinimapResolution() {
+  const rect = minimap.getBoundingClientRect();
+  const rw = Math.max(80, Math.round(rect.width));
+  const rh = Math.max(80, Math.round(rect.height));
+  if (minimap.width !== rw || minimap.height !== rh) {
+    minimap.width = rw;
+    minimap.height = rh;
+  }
+  return { rw, rh, rect };
+}
+
 function getMiniBounds() {
-  const b = manifest?.terrain_bounds_gltf || { x_min: -650, x_max: 560, z_min: -820, z_max: 920 };
+  const b = manifest?.terrain_bounds_gltf || { x_min: -650, x_max: 630, z_min: -820, z_max: 1060 };
   const fullW = b.x_max - b.x_min;
   const fullH = b.z_max - b.z_min;
+  const { rw, rh } = syncMinimapResolution();
+  const aspect = rw / rh;
+
+  // Largest centered rectangle matching viewport aspect that stays 100% INSIDE terrain bounds (zero void!)
+  const maxHalfW = Math.min(fullW * 0.5, fullH * 0.5 * aspect);
+  const maxHalfH = maxHalfW / aspect;
+  const halfW = maxHalfW * mmZoom;
+  const halfH = maxHalfH * mmZoom;
+
   if (!mmCenter.initialized) {
-    mmCenter.x = (b.x_min + b.x_max) * 0.5;
-    mmCenter.z = (b.z_min + b.z_max) * 0.5;
+    const p = mode === "car" ? carState.pos : ominoState.pos;
+    mmCenter.x = p.x;
+    mmCenter.z = p.z;
     mmCenter.initialized = true;
+  } else if (mmFollowPlayer) {
+    const p = mode === "car" ? carState.pos : ominoState.pos;
+    mmCenter.x = p.x;
+    mmCenter.z = p.z;
   }
-  const halfW = fullW * 0.5 * mmZoom;
-  const halfH = fullH * 0.5 * mmZoom;
-  mmCenter.x = THREE.MathUtils.clamp(mmCenter.x, b.x_min + halfW * 0.2, b.x_max - halfW * 0.2);
-  mmCenter.z = THREE.MathUtils.clamp(mmCenter.z, b.z_min + halfH * 0.2, b.z_max - halfH * 0.2);
+
+  // Strictly clamp inside terrain so NO void border ever shows!
+  mmCenter.x = THREE.MathUtils.clamp(mmCenter.x, b.x_min + halfW, b.x_max - halfW);
+  mmCenter.z = THREE.MathUtils.clamp(mmCenter.z, b.z_min + halfH, b.z_max - halfH);
+
   return {
     x_min: mmCenter.x - halfW,
     x_max: mmCenter.x + halfW,
@@ -570,7 +1157,6 @@ function mapToWorld(mx, my) {
   return [x, z];
 }
 
-// Mouse wheel zoom + drag pan + short-click teleport on the 3D minimap!
 let mmDragging = false;
 let mmMoved = 0;
 let mmLastX = 0;
@@ -581,7 +1167,7 @@ minimap.addEventListener("wheel", (e) => {
   e.stopPropagation();
   const factor = e.deltaY > 0 ? 1.18 : 0.85;
   mmZoom = THREE.MathUtils.clamp(mmZoom * factor, 0.12, 1.0);
-  if (mmZoomBtn) mmZoomBtn.textContent = mmZoom < 0.85 ? "Intera" : "Centra";
+  updateMmBtnLabel();
 }, { passive: false });
 
 minimap.addEventListener("pointerdown", (e) => {
@@ -598,6 +1184,10 @@ window.addEventListener("pointermove", (e) => {
   mmMoved += Math.hypot(dx, dy);
   mmLastX = e.clientX;
   mmLastY = e.clientY;
+  if (mmMoved > 4) {
+    mmFollowPlayer = false;
+    updateMmBtnLabel();
+  }
   const b = getMiniBounds();
   mmCenter.x -= (dx / minimap.width) * (b.x_max - b.x_min);
   mmCenter.z -= (dy / minimap.height) * (b.z_max - b.z_min);
@@ -616,6 +1206,8 @@ window.addEventListener("pointerup", (e) => {
       refreshShadow(carState.pos, true);
     } else {
       ominoState.pos.set(wx, gy, wz);
+      ominoState.vel.set(0, 0, 0);
+      ominoState.velY = 0;
       ominoState.targetWalk = null;
       if (mode === "orbit") setMode("omino");
       refreshShadow(ominoState.pos, true);
@@ -624,7 +1216,7 @@ window.addEventListener("pointerup", (e) => {
 });
 
 function renderMinimap3D() {
-  const rect = minimap.getBoundingClientRect();
+  const { rect } = syncMinimapResolution();
   if (rect.width < 10 || rect.height < 10) return;
 
   const b = getMiniBounds();
@@ -640,20 +1232,21 @@ function renderMinimap3D() {
   miniCam.lookAt(cx, 0, cz);
   miniCam.updateProjectionMatrix();
 
-  // Render live 3D campus straight behind the transparent minimap canvas!
   const vpX = rect.left;
   const vpY = window.innerHeight - rect.bottom;
   const prevFog = scene.fog;
   scene.fog = null;
+  const prevGrass = grassMesh?.visible;
+  if (grassMesh) grassMesh.visible = false;
   renderer.setScissorTest(true);
   renderer.setViewport(vpX, vpY, rect.width, rect.height);
   renderer.setScissor(vpX, vpY, rect.width, rect.height);
   renderer.render(scene, miniCam);
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+  if (grassMesh) grassMesh.visible = prevGrass;
   scene.fog = prevFog;
 
-  // Transparent overlay: player/car beacon + heading arrow + click target ring
   const w = minimap.width;
   const h = minimap.height;
   mmCtx.clearRect(0, 0, w, h);
@@ -668,7 +1261,7 @@ function renderMinimap3D() {
   }
 
   const p = mode === "car" ? carState.pos : ominoState.pos;
-  const yaw = mode === "car" ? carState.yaw : ominoState.yaw;
+  const yaw = mode === "car" ? carState.yaw : ominoState.camYaw + Math.PI;
   const [px, py] = worldToMap(p.x, p.z);
   mmCtx.save();
   mmCtx.translate(px, py);
@@ -690,7 +1283,9 @@ function renderMinimap3D() {
 const ZONE_LABELS = {
   UniCal_Terrain: "Terreno",
   UniCal_GroundLayers: "Strade / Aree",
-  Ponte_Pietro_Bucci: "Ponte Bucci",
+  Ponte_Pietro_Bucci: "Ponte Scoperto",
+  Ponte_Bucci_Coperto: "Ponte Coperto",
+  UniCal_SouthEntrance: "Ingresso & Pensiline",
   UniCal_Cubi: "Cubi",
   UniCal_CubiFloors: "Interni Cubi",
   UniCal_Landmarks: "Landmark",
@@ -701,24 +1296,27 @@ const ZONE_LABELS = {
 
 function goToPreset(p) {
   if (p.mode === "walk") {
-    // Raycast from just above preset eye/target height so 'Ponte Coperto (Sotto)' stays on the LOWER deck!
     const isCovered = p.id === "bridge_covered";
-    currentDeck = isCovered ? "lower" : "upper";
-    deckUpperBtn?.classList.toggle("active", !isCovered);
-    deckLowerBtn?.classList.toggle("active", isCovered);
-    const gy = groundHeightAt(p.pos[0], p.pos[2], p.pos[1] + 1.2) ?? p.pos[1];
+    syncDeckButtons(isCovered ? "lower" : "upper");
+    const gy = groundHeightAt(p.pos[0], p.pos[2], p.pos[1] + 1.4) ?? p.pos[1];
     ominoState.pos.set(p.pos[0], gy, p.pos[2]);
+    ominoState.vel.set(0, 0, 0);
+    ominoState.velY = 0;
+    ominoState.grounded = true;
     const dx = p.target[0] - p.pos[0];
     const dz = p.target[2] - p.pos[2];
     ominoState.yaw = Math.atan2(dx, dz);
     ominoState.camYaw = ominoState.yaw + Math.PI;
+    ominoState.camPitch = fpv ? 0.02 : 0.22;
     ominoState.targetWalk = null;
+    mmFollowPlayer = true;
+    updateMmBtnLabel();
     setMode("omino");
     refreshShadow(ominoState.pos, true);
   } else {
+    setMode("orbit");
     camera.position.set(p.pos[0], p.pos[1], p.pos[2]);
     orbit.target.set(p.target[0], p.target[1], p.target[2]);
-    setMode("orbit");
     orbit.update();
     refreshShadow(orbit.target, true);
   }
@@ -726,94 +1324,124 @@ function goToPreset(p) {
 }
 
 // --- Load Scene ---
+let ready = false;
 async function init() {
+  const progress = loadingProgress();
+  const dracoLoader = new DRACOLoader();
   try {
+    await progress.next();
     const res = await fetch("./models/manifest.json");
-    if (res.ok) manifest = await res.json();
-  } catch (err) {
-    console.warn("Manifest warning:", err);
-  }
-  if (manifest?.totals?.triangles) statTris.textContent = manifest.totals.triangles.toLocaleString("it-IT");
+    if (!res.ok) throw new Error("Manifest HTTP " + res.status);
+    manifest = await res.json();
+    statTris.textContent = manifest.totals.triangles.toLocaleString("it-IT");
+    await progress.next();
+    const data = await new THREE.FileLoader().setResponseType("arraybuffer")
+      .loadAsync("./models/unical_campus.glb", progress.download);
+    await progress.next();
+    dracoLoader.setDecoderPath("./draco/");
+    const loader = new GLTFLoader().setDRACOLoader(dracoLoader);
+    const gltf = await loader.parseAsync(data, "./models/");
+    await progress.next();
+    indexWalls(manifest.wall_colliders ?? []);
+    const root = gltf.scene;
+    scene.add(root);
 
-  const loader = new GLTFLoader();
-  loader.load(
-    "./models/unical_campus.glb",
-    (gltf) => {
-      const root = gltf.scene;
-      scene.add(root);
+    const zoneGroups = new Map();
+    walkableMeshes = [];
+    terrainMeshes = [];
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const parentName = obj.parent && obj.parent !== root ? obj.parent.name : obj.name;
+      if (parentName.startsWith("Proto_Tree_") || obj.name.startsWith("Proto_Tree_")) return;
+      const isTerrain = parentName.includes("Terrain");
+      const isGround = isTerrain || parentName.includes("GroundLayers") || parentName.includes("CubiFloors");
+      const isBridge = parentName.includes("Ponte_Pietro_Bucci") || parentName.includes("Ponte_Bucci_Coperto");
+      const isSouth = parentName.includes("UniCal_SouthEntrance");
+      obj.castShadow = !isGround;
+      obj.receiveShadow = true;
+      if (isTerrain) terrainMeshes.push(obj);
+      // Each GLB primitive has a single material. Railings, lamps and shelter
+      // frames must never act as floors or head-height ceilings.
+      const structure = /^(Mat_Concrete|Mat_Paving|Mat_Asphalt|Mat_SidewalkPink|Mat_BridgeGrate|Mat_GrassPark)/.test(obj.material.name);
+      if (isGround || ((isBridge || isSouth) && structure)) walkableMeshes.push(obj);
+      if (!zoneGroups.has(parentName)) zoneGroups.set(parentName, []);
+      zoneGroups.get(parentName).push(obj);
+    });
 
-      const zoneGroups = new Map();
-      walkableMeshes = [];
-      root.traverse((obj) => {
-        if (!obj.isMesh) return;
-        const parentName = obj.parent && obj.parent !== root ? obj.parent.name : obj.name;
-        const isGround = parentName.includes("Terrain") || parentName.includes("GroundLayers") || parentName.includes("CubiFloors");
-        const isBridge = parentName.includes("Ponte_Pietro_Bucci");
-        obj.castShadow = !isGround;
-        obj.receiveShadow = true;
-        if (isGround || isBridge) walkableMeshes.push(obj);
-        if (!zoneGroups.has(parentName)) zoneGroups.set(parentName, []);
-        zoneGroups.get(parentName).push(obj);
-      });
-
-      zoneListEl.innerHTML = "";
-      for (const [name, meshes] of zoneGroups.entries()) {
-        const label = document.createElement("label");
-        label.className = "zone-item";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = true;
-        cb.addEventListener("change", () => meshes.forEach((m) => (m.visible = cb.checked)));
-        const span = document.createElement("span");
-        span.textContent = ZONE_LABELS[name] || name.replace(/^UniCal_/, "");
-        label.append(cb, span);
-        zoneListEl.append(label);
-      }
-
-      const presets = manifest?.presets || [];
-      presetListEl.innerHTML = "";
-      for (const p of presets) {
-        const btn = document.createElement("button");
-        btn.textContent = p.label;
-        btn.dataset.presetId = p.id;
-        btn.addEventListener("click", () => goToPreset(p));
-        presetListEl.append(btn);
-      }
-
-      // Initialize both Omino & Car on real surfaces right away!
-      if (manifest?.spawns) {
-        const os = manifest.spawns.omino;
-        const ogy = groundHeightAt(os.pos[0], os.pos[2], os.pos[1] + 25) ?? os.pos[1];
-        ominoState.pos.set(os.pos[0], ogy, os.pos[2]);
-        ominoState.yaw = Math.atan2(os.heading[0], os.heading[2]);
-        ominoState.camYaw = ominoState.yaw + Math.PI;
-        omino.position.copy(ominoState.pos);
-
-        const cs = manifest.spawns.car;
-        const cgy = groundHeightAt(cs.pos[0], cs.pos[2], cs.pos[1] + 60) ?? cs.pos[1];
-        carState.pos.set(cs.pos[0], cgy, cs.pos[2]);
-        carState.yaw = Math.atan2(cs.heading[0], cs.heading[2]);
-        car.position.copy(carState.pos);
-      }
-
-      setMode("omino");
-      refreshShadow(ominoState.pos, true);
-      loadingBar.style.width = "100%";
-      loadingText.textContent = "Pronto!";
-      setTimeout(() => loadingEl.classList.add("hidden"), 200);
-    },
-    (xhr) => {
-      if (xhr.total) {
-        const pct = Math.min(98, Math.round((xhr.loaded / xhr.total) * 100));
-        loadingBar.style.width = `${pct}%`;
-        loadingText.textContent = `Download scena 3D… ${pct}% (${(xhr.loaded / 1048576).toFixed(1)} MB)`;
-      }
-    },
-    (err) => {
-      console.error(err);
-      loadingText.textContent = "Errore caricamento scena. Esegui ./start.sh --rebuild.";
+    for (const mesh of walkableMeshes) {
+      mesh.geometry.boundsTree ??= new MeshBVH(mesh.geometry);
+      mesh.raycast = acceleratedRaycast;
     }
-  );
+    root.updateMatrixWorld(true);
+    await progress.next();
+    // Build spatial chunked THREE.LOD + InstancedMesh trees from prototypes + manifest.tree_instances
+    if (manifest?.tree_instances?.length) {
+      const tg = buildSpatialLodTrees(root, manifest.tree_instances);
+      if (tg) zoneGroups.set("UniCal_Trees", [tg]);
+    }
+
+    zoneListEl.innerHTML = "";
+    for (const [name, meshes] of zoneGroups.entries()) {
+      const label = document.createElement("label");
+      label.className = "zone-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = true;
+      cb.addEventListener("change", () => meshes.forEach((m) => (m.visible = cb.checked)));
+      const span = document.createElement("span");
+      span.textContent = ZONE_LABELS[name] || name.replace(/^UniCal_/, "");
+      label.append(cb, span);
+      zoneListEl.append(label);
+    }
+
+    const presets = manifest?.presets || [];
+    presetListEl.innerHTML = "";
+    for (const p of presets) {
+      const btn = document.createElement("button");
+      btn.textContent = p.label;
+      btn.dataset.presetId = p.id;
+      btn.addEventListener("click", () => goToPreset(p));
+      presetListEl.append(btn);
+    }
+
+    // Build animated 3D instanced grass tufts across campus lawns
+    if (manifest?.grass_zones?.length) {
+      buildInstancedGrass(manifest.grass_zones);
+    }
+
+    await progress.next();
+    // Initialize Omino at South Plaza (1st person default!) & Car on campus road
+    if (manifest?.spawns) {
+      const os = manifest.spawns.omino;
+      const ogy = groundHeightAt(os.pos[0], os.pos[2], os.pos[1] + 25) ?? os.pos[1];
+      ominoState.pos.set(os.pos[0], ogy, os.pos[2]);
+      ominoState.yaw = Math.atan2(os.heading[0], os.heading[2]);
+      ominoState.camYaw = ominoState.yaw + Math.PI;
+      ominoState.camPitch = 0.02;
+      omino.position.copy(ominoState.pos);
+      mmCenter.x = ominoState.pos.x;
+      mmCenter.z = ominoState.pos.z;
+      mmCenter.initialized = true;
+
+      const cs = manifest.spawns.car;
+      const cgy = groundHeightAt(cs.pos[0], cs.pos[2], cs.pos[1] + 60) ?? cs.pos[1];
+      carState.pos.set(cs.pos[0], cgy, cs.pos[2]);
+      carState.yaw = Math.atan2(cs.heading[0], cs.heading[2]);
+      car.position.copy(carState.pos);
+    }
+
+    setMode("omino");
+    refreshShadow(ominoState.pos, true);
+    await renderer.compileAsync(scene, camera);
+    ready = true;
+    await paint();
+    progress.finish();
+  } catch (error) {
+    console.error(error);
+    progress.finish(error);
+  } finally {
+    dracoLoader.dispose();
+  }
 }
 init();
 
@@ -821,6 +1449,7 @@ window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  syncMinimapResolution();
 });
 
 // --- Main Loop ---
@@ -830,6 +1459,9 @@ let fpsAcc = 0;
 const tmpFwd = new THREE.Vector3();
 const tmpRight = new THREE.Vector3();
 const moveDir = new THREE.Vector3();
+const tmpEye = new THREE.Vector3();
+const tmpLook = new THREE.Vector3();
+const tmpOffset = new THREE.Vector3();
 
 function updateOmino(dt) {
   let moving = false;
@@ -842,24 +1474,33 @@ function updateOmino(dt) {
   if (keys.has("KeyD") || keys.has("ArrowRight")) moveDir.add(tmpRight);
   if (keys.has("KeyA") || keys.has("ArrowLeft")) moveDir.sub(tmpRight);
 
-  const sprint = keys.has("ShiftLeft") || keys.has("ShiftRight");
-  const speed = sprint ? 15.0 : 6.2;
+  if (touchStick.active) {
+    moveDir.addScaledVector(tmpFwd, -touchStick.dy);
+    moveDir.addScaledVector(tmpRight, touchStick.dx);
+  }
 
+  const sprint = keys.has("ShiftLeft") || keys.has("ShiftRight") || (touchStick.active && touchStick.sprint);
+  const maxSpeed = sprint ? 30.0 : 6.2; // SUPER-FAST 30 m/s (~108 km/h) sprint!
+
+  let targetVx = 0, targetVz = 0;
   if (moveDir.lengthSq() > 0.001) {
     ominoState.targetWalk = null;
     markerRing.visible = false;
-    moveDir.normalize();
-    ominoState.pos.addScaledVector(moveDir, speed * dt);
-    ominoState.yaw = Math.atan2(moveDir.x, moveDir.z);
+    const len = moveDir.length();
+    const scale = len > 1 ? 1 / len : 1;
+    targetVx = moveDir.x * scale * maxSpeed;
+    targetVz = moveDir.z * scale * maxSpeed;
+    ominoState.yaw = Math.atan2(targetVx, targetVz);
     moving = true;
   } else if (ominoState.targetWalk) {
     const dx = ominoState.targetWalk.x - ominoState.pos.x;
     const dz = ominoState.targetWalk.z - ominoState.pos.z;
     const dist = Math.hypot(dx, dz);
     if (dist > 0.65) {
-      moveDir.set(dx / dist, 0, dz / dist);
-      ominoState.pos.addScaledVector(moveDir, (dist > 15 ? 13 : 6.8) * dt);
-      ominoState.yaw = Math.atan2(moveDir.x, moveDir.z);
+      const ws = dist > 18 ? 16.0 : 7.0;
+      targetVx = (dx / dist) * ws;
+      targetVz = (dz / dist) * ws;
+      ominoState.yaw = Math.atan2(targetVx, targetVz);
       moving = true;
     } else {
       ominoState.targetWalk = null;
@@ -867,60 +1508,130 @@ function updateOmino(dt) {
     }
   }
 
-  // Gravity & surface snap — cast strictly from just above waist/head (+2.4 m) so walking UNDER Ponte Bucci
-  // on the covered lower deck NEVER snaps you back up onto the upper deck roof!
-  const gy = groundHeightAt(ominoState.pos.x, ominoState.pos.z, ominoState.pos.y + 2.4);
-  if (keys.has("Space") && ominoState.grounded) {
-    ominoState.velY = 6.2;
+  // Smooth horizontal acceleration & damping (snappy on ground, gentler in air)
+  const accelRate = ominoState.grounded ? 16.0 : 5.0;
+  const blend = Math.min(1, dt * accelRate);
+  ominoState.vel.x = THREE.MathUtils.lerp(ominoState.vel.x, targetVx, blend);
+  ominoState.vel.z = THREE.MathUtils.lerp(ominoState.vel.z, targetVz, blend);
+
+  ominoState.pos.x += ominoState.vel.x * dt;
+  ominoState.pos.z += ominoState.vel.z * dt;
+  resolveBuildingCollision(ominoState.pos, 0.55);
+
+  // Upward ceiling raycast: prevents jumping through Ponte Coperto into Ponte Scoperto!
+  const ceilingY = ceilingHeightAt(ominoState.pos.x, ominoState.pos.y, ominoState.pos.z, 6.0);
+  const deck = deckAt(ominoState.pos);
+  const detectedDeck = deck?.lower != null && Math.abs(ominoState.pos.y-deck.lower) < .85
+    ? "lower" : deck && Math.abs(ominoState.pos.y-deck.upper) < .85 ? "upper" : null;
+  if (detectedDeck !== currentDeck && ominoState.grounded) {
+    syncDeckButtons(detectedDeck);
+  }
+
+  // Ground raycast STRICTLY below any ceiling so walking under Ponte Bucci NEVER snaps up!
+  const maxProbe = ominoState.pos.y + 0.85;
+  const probeY = ceilingY !== null ? Math.min(maxProbe, ceilingY - 0.12) : maxProbe;
+  const gy = groundHeightAt(ominoState.pos.x, ominoState.pos.z, probeY);
+
+  // Smooth, stutter-free jump physics!
+  const wantJump = keys.has("Space") || touchJumpQueued;
+  touchJumpQueued = false;
+  if (wantJump && ominoState.grounded) {
+    ominoState.velY = 7.4;
     ominoState.grounded = false;
   }
-  ominoState.velY -= 16.5 * dt;
+
+  ominoState.velY -= 19.5 * dt;
   ominoState.pos.y += ominoState.velY * dt;
-  resolveBuildingCollision(ominoState.pos, 0.55);
+
+  // Hard ceiling clamp so head bounces gently off Ponte Coperto soffit
+  if (ceilingY !== null && ominoState.pos.y + 1.82 > ceilingY) {
+    ominoState.pos.y = ceilingY - 1.82;
+    if (ominoState.velY > 0) ominoState.velY = 0;
+  }
+
+  // Landing & slope-follow: ONLY snap down gently when already grounded (NEVER during jump apex!)
   if (gy !== null && ominoState.pos.y <= gy + 0.02) {
     ominoState.pos.y = gy;
     ominoState.velY = 0;
     ominoState.grounded = true;
-  } else if (gy !== null && ominoState.pos.y - gy < 1.2 && ominoState.velY <= 0) {
+  } else if (gy !== null && ominoState.grounded && ominoState.velY <= 0 && ominoState.pos.y - gy < 0.45) {
     ominoState.pos.y = gy;
     ominoState.velY = 0;
-    ominoState.grounded = true;
+  } else if (gy === null || ominoState.pos.y - gy >= 0.45) {
+    ominoState.grounded = false;
   }
 
   omino.position.copy(ominoState.pos);
   omino.rotation.y = ominoState.yaw;
 
-  // Walk limb animation
-  const u = omino.userData;
-  if (moving && ominoState.grounded) {
-    u.walkPhase += dt * (sprint ? 14 : 9);
-    const s = Math.sin(u.walkPhase) * 0.52;
-    u.legL.rotation.x = s; u.legR.rotation.x = -s;
-    u.armL.rotation.x = -s * 0.8; u.armR.rotation.x = s * 0.8;
-  } else {
-    u.legL.rotation.x *= 0.82; u.legR.rotation.x *= 0.82;
-    u.armL.rotation.x *= 0.82; u.armR.rotation.x *= 0.82;
+  // Dynamic FOV kick while super-sprinting
+  const horizSpeed = Math.hypot(ominoState.vel.x, ominoState.vel.z);
+  const sprintFactor = THREE.MathUtils.clamp((horizSpeed - 6.5) / 22.0, 0, 1);
+  const targetFov = BASE_FOV + sprintFactor * (SPRINT_FOV - BASE_FOV);
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8.0));
+    camera.updateProjectionMatrix();
   }
 
-  // Camera follow
-  if (fpv) {
-    const eye = ominoState.pos.clone().add(new THREE.Vector3(0, 1.68, 0));
-    camera.position.copy(eye);
-    const look = eye.clone().add(new THREE.Vector3(-Math.sin(ominoState.camYaw) * Math.cos(ominoState.camPitch), -Math.sin(ominoState.camPitch), -Math.cos(ominoState.camYaw) * Math.cos(ominoState.camPitch)));
-    camera.lookAt(look);
+  // Articulated limb animation (natural stride, knee bend, sprint lean & tucked jump pose)
+  const u = omino.userData;
+  if (!ominoState.grounded) {
+    u.body.rotation.x = THREE.MathUtils.lerp(u.body.rotation.x, 0.12, Math.min(1, dt * 8));
+    u.legL.hip.rotation.x = THREE.MathUtils.lerp(u.legL.hip.rotation.x, -0.45, Math.min(1, dt * 10));
+    u.legL.knee.rotation.x = THREE.MathUtils.lerp(u.legL.knee.rotation.x, 0.65, Math.min(1, dt * 10));
+    u.legR.hip.rotation.x = THREE.MathUtils.lerp(u.legR.hip.rotation.x, 0.25, Math.min(1, dt * 10));
+    u.legR.knee.rotation.x = THREE.MathUtils.lerp(u.legR.knee.rotation.x, 0.35, Math.min(1, dt * 10));
+    u.armL.shoulder.rotation.x = THREE.MathUtils.lerp(u.armL.shoulder.rotation.x, -0.55, Math.min(1, dt * 10));
+    u.armR.shoulder.rotation.x = THREE.MathUtils.lerp(u.armR.shoulder.rotation.x, -0.55, Math.min(1, dt * 10));
+  } else if (horizSpeed > 0.35) {
+    u.walkPhase += dt * (sprint ? 16.5 : 9.5);
+    const amp = THREE.MathUtils.clamp(horizSpeed / 6.5, 0.3, 1.0) * (sprint ? 0.82 : 0.56);
+    const s = Math.sin(u.walkPhase);
+    u.body.rotation.x = THREE.MathUtils.lerp(u.body.rotation.x, sprint ? 0.24 : 0.05, Math.min(1, dt * 10));
+    u.legL.hip.rotation.x = s * amp;
+    u.legR.hip.rotation.x = -s * amp;
+    u.legL.knee.rotation.x = Math.max(0, -s) * amp * 1.15;
+    u.legR.knee.rotation.x = Math.max(0, s) * amp * 1.15;
+    u.armL.shoulder.rotation.x = -s * amp * 0.88;
+    u.armR.shoulder.rotation.x = s * amp * 0.88;
+    u.armL.elbow.rotation.x = -0.35 - Math.max(0, s) * 0.45;
+    u.armR.elbow.rotation.x = -0.35 - Math.max(0, -s) * 0.45;
+    ominoState.bobPhase += dt * (sprint ? 14.0 : 9.0);
   } else {
-    const lookTarget = ominoState.pos.clone().add(new THREE.Vector3(0, 1.55, 0));
-    const offset = new THREE.Vector3(
+    u.body.rotation.x *= 0.84;
+    u.legL.hip.rotation.x *= 0.82;
+    u.legR.hip.rotation.x *= 0.82;
+    u.legL.knee.rotation.x *= 0.82;
+    u.legR.knee.rotation.x *= 0.82;
+    u.armL.shoulder.rotation.x *= 0.82;
+    u.armR.shoulder.rotation.x *= 0.82;
+    u.armL.elbow.rotation.x *= 0.82;
+    u.armR.elbow.rotation.x *= 0.82;
+  }
+
+  // Camera follow (FPV default with subtle head bob; 3rd-person respects Ponte Coperto soffit)
+  if (fpv) {
+    const bob = ominoState.grounded && horizSpeed > 0.5 ? Math.sin(ominoState.bobPhase) * (sprint ? 0.06 : 0.032) : 0;
+    tmpEye.set(ominoState.pos.x, ominoState.pos.y + 1.68 + bob, ominoState.pos.z);
+    if (ceilingY !== null) tmpEye.y = Math.min(tmpEye.y, ceilingY - 0.16);
+    camera.position.copy(tmpEye);
+    tmpLook.set(
+      tmpEye.x - Math.sin(ominoState.camYaw) * Math.cos(ominoState.camPitch),
+      tmpEye.y - Math.sin(ominoState.camPitch),
+      tmpEye.z - Math.cos(ominoState.camYaw) * Math.cos(ominoState.camPitch)
+    );
+    camera.lookAt(tmpLook);
+  } else {
+    tmpLook.set(ominoState.pos.x, ominoState.pos.y + 1.55, ominoState.pos.z);
+    tmpOffset.set(
       Math.sin(ominoState.camYaw) * Math.cos(ominoState.camPitch) * ominoState.camDist,
       Math.sin(ominoState.camPitch) * ominoState.camDist + 1.4,
       Math.cos(ominoState.camYaw) * Math.cos(ominoState.camPitch) * ominoState.camDist
     );
-    camera.position.lerp(lookTarget.clone().add(offset), Math.min(1, dt * 10));
-    if (currentDeck === "lower") {
-      // Keep 3rd-person camera comfortably under the upper bridge soffit on Ponte Coperto
-      camera.position.y = Math.min(camera.position.y, ominoState.pos.y + 3.15);
-    }
-    camera.lookAt(lookTarget);
+    tmpEye.copy(tmpLook).add(tmpOffset);
+    if (ceilingY !== null) tmpEye.y = Math.min(tmpEye.y, ceilingY - 0.35);
+    camera.position.lerp(tmpEye, Math.min(1, dt * 11));
+    camera.lookAt(tmpLook);
   }
   if (markerRing.visible) {
     const p = 0.9 + Math.sin(performance.now() * 0.006) * 0.16;
@@ -930,20 +1641,22 @@ function updateOmino(dt) {
 }
 
 function updateCar(dt) {
-  const boost = keys.has("ShiftLeft") || keys.has("ShiftRight");
-  const maxSpeed = boost ? 32 : 20; // m/s (~72-115 km/h)
-  const accel = 18;
+  const boost = keys.has("ShiftLeft") || keys.has("ShiftRight") || (touchStick.active && touchStick.sprint);
+  const maxSpeed = boost ? 38 : 22;
+  const accel = 20;
   const brake = 28;
-  const handbrake = keys.has("Space");
+  const handbrake = keys.has("Space") || touchJumpQueued;
+  touchJumpQueued = false;
 
-  if (keys.has("KeyW") || keys.has("ArrowUp")) carState.speed += accel * dt;
-  else if (keys.has("KeyS") || keys.has("ArrowDown")) carState.speed -= brake * dt;
+  if (keys.has("KeyW") || keys.has("ArrowUp") || (touchStick.active && touchStick.dy < -0.15)) carState.speed += accel * dt;
+  else if (keys.has("KeyS") || keys.has("ArrowDown") || (touchStick.active && touchStick.dy > 0.15)) carState.speed -= brake * dt;
   else carState.speed *= Math.max(0, 1 - dt * 2.2);
 
   if (handbrake) carState.speed *= Math.max(0, 1 - dt * 7.0);
   carState.speed = THREE.MathUtils.clamp(carState.speed, -10, maxSpeed);
 
-  const steerDir = (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0);
+  const steerKey = (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0);
+  const steerDir = touchStick.active ? -touchStick.dx : steerKey;
   if (Math.abs(carState.speed) > 0.4) {
     const turnSign = carState.speed >= 0 ? 1 : -1;
     const speedFactor = THREE.MathUtils.clamp(Math.abs(carState.speed) / 6, 0.25, 1.0);
@@ -960,10 +1673,12 @@ function updateCar(dt) {
     carState.speed *= 0.35;
   }
 
-  // Dual-axle raycast strictly from car roof height (+2.4 m) so driving UNDER Ponte Bucci stays below!
-  const yCenter = groundHeightAt(carState.pos.x, carState.pos.z, carState.pos.y + 2.4);
-  const yFront = groundHeightAt(carState.pos.x + fx * 1.4, carState.pos.z + fz * 1.4, carState.pos.y + 2.4);
-  const yRear = groundHeightAt(carState.pos.x - fx * 1.4, carState.pos.z - fz * 1.4, carState.pos.y + 2.4);
+  const ceilingY = ceilingHeightAt(carState.pos.x, carState.pos.y, carState.pos.z, 6.0);
+  const maxProbe = carState.pos.y + 1.4;
+  const probeY = ceilingY !== null ? Math.min(maxProbe, ceilingY - 0.15) : maxProbe;
+  const yCenter = groundHeightAt(carState.pos.x, carState.pos.z, probeY);
+  const yFront = groundHeightAt(carState.pos.x + fx * 1.4, carState.pos.z + fz * 1.4, probeY);
+  const yRear = groundHeightAt(carState.pos.x - fx * 1.4, carState.pos.z - fz * 1.4, probeY);
   if (yCenter !== null) carState.pos.y = THREE.MathUtils.lerp(carState.pos.y, yCenter, Math.min(1, dt * 16));
   if (yFront !== null && yRear !== null) {
     const targetPitch = -Math.atan2(yFront - yRear, 2.8);
@@ -976,14 +1691,11 @@ function updateCar(dt) {
 
   carSpeedEl.textContent = `${Math.round(Math.abs(carState.speed) * 3.6)} km/h`;
 
-  // Smooth chase cam
   carState.camYawOffset *= Math.max(0, 1 - dt * 1.4);
   const camYaw = carState.yaw + carState.camYawOffset;
-  const backPos = new THREE.Vector3(carState.pos.x - Math.sin(camYaw) * 11.5, carState.pos.y + 4.8, carState.pos.z - Math.cos(camYaw) * 11.5);
-  camera.position.lerp(backPos, Math.min(1, dt * 7.5));
-  if (currentDeck === "lower") {
-    camera.position.y = Math.min(camera.position.y, carState.pos.y + 3.15);
-  }
+  tmpEye.set(carState.pos.x - Math.sin(camYaw) * 11.5, carState.pos.y + 4.8, carState.pos.z - Math.cos(camYaw) * 11.5);
+  if (ceilingY !== null) tmpEye.y = Math.min(tmpEye.y, ceilingY - 0.45);
+  camera.position.lerp(tmpEye, Math.min(1, dt * 7.5));
   camera.lookAt(carState.pos.x + fx * 4.0, carState.pos.y + 1.5, carState.pos.z + fz * 4.0);
   refreshShadow(carState.pos);
 }
@@ -991,6 +1703,9 @@ function updateCar(dt) {
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, clock.getDelta());
+  if (!ready) return;
+  grassUniforms.uTime.value += dt;
+
   if (mode === "omino") updateOmino(dt);
   else if (mode === "car") updateCar(dt);
   else orbit.update();

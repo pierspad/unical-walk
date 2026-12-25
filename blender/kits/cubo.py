@@ -61,9 +61,8 @@ def _add_facade_pier(bm: bmesh.types.BMesh, p: Vector, n_out: Vector, t_dir: Vec
     ))
     res = bmesh.ops.create_cube(bm, size=1.0, matrix=rot @ Matrix.Diagonal((thick, depth, h, 1.0)))
     verts = set(res["verts"])
-    for f in bm.faces:
-        if all(v in verts for v in f.verts):
-            f.material_index = mat_idx
+    for f in {face for vert in verts for face in vert.link_faces}:
+        f.material_index = mat_idx
 
 
 def _add_wall_segment(bm: bmesh.types.BMesh, p0: Vector, p1: Vector, z0: float, z1: float, thick: float, mat_idx: int) -> None:
@@ -83,9 +82,8 @@ def _add_wall_segment(bm: bmesh.types.BMesh, p0: Vector, p1: Vector, z0: float, 
     ))
     res = bmesh.ops.create_cube(bm, size=1.0, matrix=rot @ Matrix.Diagonal((elen, thick, z1 - z0, 1.0)))
     verts = set(res["verts"])
-    for f in bm.faces:
-        if all(v in verts for v in f.verts):
-            f.material_index = mat_idx
+    for f in {face for vert in verts for face in vert.link_faces}:
+        f.material_index = mat_idx
 
 
 def build_cubi_batch(
@@ -126,15 +124,19 @@ def build_cubi_batch(
 
         base_z = float(b["base_z"])
         top_z = float(b["top_z"])
-        total_h = max(10.0, top_z - base_z)
-        levels = max(3, int(round(total_h / 3.8)))
+        total_h = max(7.0, top_z - base_z)
+        cubo_role = b.get("cubo_role", "tower")
+        levels = max(2, int(round(float(b.get("levels", total_h / 3.8)))))
         floor_h = total_h / levels
 
         cx = sum(p[0] for p in fp) / len(fp)
         cy = sum(p[1] for p in fp) / len(fp)
         deck_info = nearest_deck_info(cx, cy)
+        is_south_blind = bool(b.get("south_blind_wall", False))
         is_enterable = (
-            deck_info is not None
+            cubo_role == "tower"
+            and not is_south_blind
+            and deck_info is not None
             and float(b.get("dist_to_bridge", 999)) <= 12.5
             and float(b.get("area_m2", 0)) >= 220.0
             and top_z > deck_info[0] + 5.5
@@ -144,6 +146,67 @@ def build_cubi_batch(
         roof_inner_fp = _inset_polygon(fp, 0.55)
         coping_fp = _inset_polygon(fp, -0.14)
 
+        # --- ROLE 1: MONUMENTAL WHITE BRIDGING WING (e.g. 29B, 32B over open Piano Terra underpass!) ---
+        if cubo_role == "bridge_wing":
+            wing_bot_z = float(b.get("bridge_deck_z", deck_info[0] if deck_info else base_z + 10.5)) - 0.6
+            wing_bot_z = max(wing_bot_z, base_z + 5.5)
+            # Corner terracotta/concrete structural columns leaving HUGE open underpass below!
+            for vx, vy in fp:
+                _add_facade_pier(
+                    bm,
+                    Vector((vx, vy, 0.0)),
+                    Vector((1.0, 0.0, 0.0)),
+                    Vector((0.0, 1.0, 0.0)),
+                    base_z, wing_bot_z + 0.4,
+                    depth=1.7, thick=1.7, mat_idx=0,
+                )
+            # Elevated white concrete bridging box
+            wing_h = max(6.0, top_z - wing_bot_z)
+            _create_prism(bm, win_fp, wing_bot_z + 1.35, top_z - 1.35, 1, cap_top=True)
+            _create_prism(bm, fp, wing_bot_z, wing_bot_z + 1.45, 2, cap_top=True, cap_bot=True)
+            _create_prism(bm, fp, top_z - 1.45, top_z + 0.45, 2, cap_top=True, cap_bot=True)
+            # Wide vertical white concrete frame piers flanking the giant horizontal window wall
+            n_w = len(fp)
+            for i in range(n_w):
+                p0 = Vector((fp[i][0], fp[i][1], 0.0))
+                p1 = Vector((fp[(i + 1) % n_w][0], fp[(i + 1) % n_w][1], 0.0))
+                edge = p1 - p0
+                if edge.length < 2.2:
+                    continue
+                t_dir = edge.normalized()
+                n_out = Vector((t_dir.y, -t_dir.x, 0.0)).normalized()
+                _add_facade_pier(bm, p0, n_out, t_dir, wing_bot_z, top_z + 0.45, depth=0.38, thick=2.1, mat_idx=2)
+            _create_prism(bm, coping_fp, top_z + 0.40, top_z + 0.72, 2, cap_top=True)
+            _create_prism(bm, roof_inner_fp, top_z + 0.42, top_z + 0.76, 3, cap_top=True)
+            continue
+
+        # --- ROLE 2: COMPACT 2-STORY OUTER ANNEX (A / D wings like DeMaCS foreground buildings!) ---
+        if cubo_role == "annex":
+            _create_prism(bm, fp, base_z, base_z + 1.4, 5, cap_top=True)
+            _create_prism(bm, win_fp, base_z + 1.4, top_z - 0.5, 1, cap_top=True)
+            for lvl in range(2):
+                fz0 = base_z + lvl * ((top_z - base_z) * 0.5)
+                _create_prism(bm, fp, max(base_z + 1.3, fz0 - 0.15), fz0 + 1.18, 0, cap_top=True, cap_bot=True)
+            _create_prism(bm, fp, top_z - 0.95, top_z + 0.35, 0, cap_top=True)
+            n_a = len(fp)
+            for i in range(n_a):
+                p0 = Vector((fp[i][0], fp[i][1], 0.0))
+                p1 = Vector((fp[(i + 1) % n_a][0], fp[(i + 1) % n_a][1], 0.0))
+                edge = p1 - p0
+                if edge.length < 2.2:
+                    continue
+                t_dir = edge.normalized()
+                n_out = Vector((t_dir.y, -t_dir.x, 0.0)).normalized()
+                _add_facade_pier(bm, p0, n_out, t_dir, base_z + 1.2, top_z + 0.35, depth=0.30, thick=1.4, mat_idx=0)
+                num_bays = max(1, int(edge.length // 6.0))
+                for k in range(1, num_bays):
+                    _add_facade_pier(bm, p0.lerp(p1, k / num_bays), n_out, t_dir, base_z + 1.2, top_z + 0.35, depth=0.26, thick=0.95, mat_idx=0)
+            _create_prism(bm, coping_fp, top_z + 0.32, top_z + 0.62, 2, cap_top=True)
+            _create_prism(bm, roof_inner_fp, top_z + 0.34, top_z + 0.66, 3, cap_top=True)
+            continue
+
+        # --- ROLE 3: MAIN TALL BRIDGE CUBO TOWER (e.g. 28B, 30B, 31B, 33B) ---
+
         if is_enterable and deck_info is not None:
             deck_z, bridge_pt = deck_info
             lobby_z0 = deck_z
@@ -151,7 +214,16 @@ def build_cubi_batch(
             upper_z0 = lobby_z1
 
         # Foundation BELOW lobby floor only so lobby interior stays hollow (tightly anchored under hillside)
-            _create_prism(bm, fp, max(base_z, float(b["ground_min"]) - 1.5), lobby_z0 - 0.12, 5, cap_top=True)
+            # Lower-storey windows face the courts below the deck.
+            _create_prism(bm, win_fp, base_z, lobby_z0-.12, 1)
+            _create_prism(bm, fp, base_z, base_z+2, 0)
+            for level in range(3):
+                band = lobby_z0 - level*3.85
+                if band > base_z+2:
+                    _create_prism(bm, fp, band-1, band-.12, 0, cap_bot=True)
+            for x, y in fp:
+                _add_facade_pier(bm, Vector((x,y,0)), Vector((1,0,0)), Vector((0,1,0)),
+                                 base_z, lobby_z0-.1, .32, .56, 0)
 
             # Walkable lobby floor slab (exported separately for crisp raycasting)
             floor_fp = _inset_polygon(fp, 0.16)
@@ -194,24 +266,27 @@ def build_cubi_batch(
                     _add_facade_pier(bm, d1, Vector((t_dir.y, -t_dir.x, 0.0)), t_dir, lobby_z0, lobby_z0 + 3.0, 0.48, 0.22, 6)
 
                     mid_door = (d0 + d1) * 0.5
-                    to_center = Vector((cx, cy, 0.0)) - mid_door
-                    to_center = to_center.normalized() if to_center.length > 0.1 else Vector((0, 1, 0))
+                    axis = Vector((*bridge_data["axis"], 0)).normalized()
+                    transverse = Vector((axis.y,-axis.x,0))
+                    offset = (mid_door-bridge_pt).dot(transverse)
+                    to_center = transverse if offset > 0 else -transverse
+                    reach = max(1.0, abs(offset) - bridge_data["width_m"]/2)
+                    station = (mid_door-Vector((*bridge_data["start"],0))).dot(axis)
                     door_entry_pt = mid_door - to_center * 3.2
                     door_inside_pt = mid_door + to_center * 4.5
 
                     # Seamless walkable threshold ramp from bridge edge into Cubo doorway
-                    apron_c = mid_door - to_center * 1.4
+                    apron_c = mid_door - to_center * (reach*.5)
                     rot_a = Matrix((
                         (t_dir.x, to_center.x, 0.0, apron_c.x),
                         (t_dir.y, to_center.y, 0.0, apron_c.y),
                         (0.0, 0.0, 1.0, lobby_z0 - 0.02),
                         (0.0, 0.0, 0.0, 1.0),
                     ))
-                    res_a = bmesh.ops.create_cube(bm_floor, size=1.0, matrix=rot_a @ Matrix.Diagonal((door_w + 0.8, 3.4, 0.14, 1.0)))
+                    res_a = bmesh.ops.create_cube(bm_floor, size=1.0, matrix=rot_a @ Matrix.Diagonal((door_w + 0.8, reach+.65, 0.14, 1.0)))
                     verts_a = set(res_a["verts"])
-                    for f in bm_floor.faces:
-                        if all(v in verts_a for v in f.verts):
-                            f.material_index = 0
+                    for f in {face for vert in verts_a for face in vert.link_faces}:
+                        f.material_index = 0
 
                     for ws, we in ((e0, d0), (d1, e1)):
                         if (we - ws).length > 0.35:
@@ -227,9 +302,8 @@ def build_cubi_batch(
                 matrix=Matrix.Translation((cx, cy, (lobby_z0 + lobby_z1) * 0.5)) @ Matrix.Diagonal((0.75, 0.75, lobby_z1 - lobby_z0, 1.0)),
             )
             col_verts = set(col_res["verts"])
-            for f in bm.faces:
-                if all(v in col_verts for v in f.verts):
-                    f.material_index = 2
+            for f in {face for vert in col_verts for face in vert.link_faces}:
+                f.material_index = 2
 
             _create_prism(bm, win_fp, upper_z0, top_z - 0.5, 1, cap_top=True)
             for lvl in range(levels):
@@ -247,6 +321,7 @@ def build_cubi_batch(
                     "entry": [round(door_entry_pt.x, 2), round(door_entry_pt.y, 2), round(lobby_z0, 2)],
                     "inside": [round(door_inside_pt.x, 2), round(door_inside_pt.y, 2), round(lobby_z0, 2)],
                     "wall_segments": wall_segs_meta,
+                    "opening": (station, offset, door_w, reach),
                 })
         else:
             _create_prism(bm, fp, base_z, base_z + 2.4, 5, cap_top=True)
@@ -276,6 +351,26 @@ def build_cubi_batch(
                     u = k / num_bays
                     pier_pt = p0.lerp(p1, u)
                     _add_facade_pier(bm, pier_pt, n_out, t_dir, pier_z0, top_z + 0.55, depth=0.30, thick=1.15, mat_idx=0)
+
+        # Solid iconic blind terracotta front walls on Cubo 0B & 0C facing Piazza Ingresso Sud
+        if is_south_blind:
+            n_f = len(fp)
+            for i in range(n_f):
+                p0 = Vector((fp[i][0], fp[i][1], 0.0))
+                p1 = Vector((fp[(i + 1) % n_f][0], fp[(i + 1) % n_f][1], 0.0))
+                edge = p1 - p0
+                elen = edge.length
+                if elen < 3.0:
+                    continue
+                t_dir = edge.normalized()
+                # Verify outward normal points strongly south (assuming CCW winding, right-hand normal is outward)
+                n_out = Vector((t_dir.y, -t_dir.x, 0.0)).normalized()
+                # Guard against reversed winding: push away from centroid
+                mid_e = (p0 + p1) * 0.5
+                if n_out.dot(mid_e - Vector((cx, cy, 0.0))) < 0:
+                    n_out = -n_out
+                if n_out.y < -0.65:
+                    _add_wall_segment(bm, p0, p1, base_z, top_z + 0.55, 0.72, 0)
 
         _create_prism(bm, coping_fp, top_z + 0.50, top_z + 0.82, 2, cap_top=True)
         _create_prism(bm, roof_inner_fp, top_z + 0.52, top_z + 0.86, 3, cap_top=True)

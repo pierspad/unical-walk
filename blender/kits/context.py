@@ -6,6 +6,8 @@ from __future__ import annotations
 import math
 import bmesh
 import bpy
+from mathutils import Vector
+from kits.south_entrance import _add_cyl, _add_box_between
 from kits.cubo import _create_prism, _inset_polygon
 from kits.materials import apply_box_uv
 
@@ -84,7 +86,34 @@ def build_context_batch(buildings: list[dict], mats: dict, collection: bpy.types
 
         is_poli = b.get("building_type") in ("university", "college", "school", "public") or float(b["area_m2"]) > 650
         plinth_z = min(float(b["ground_max"]) + 0.6, top_z - 1.5)
-        _create_prism(bm, fp, base_z, plinth_z, 4, cap_top=True)
+        if b.get("arcade"):
+            # Separate the straight open-air colonnade from the covered arc
+            # around the back. The two paths meet at both ends.
+            a, end = [Vector((*pt, 0)) for pt in (b["arcade"][0], b["arcade"][-1])]
+            along = (end-a).normalized()
+            across = Vector((-along.y, along.x, 0))
+            for ring in b["supports"]:
+                _create_prism(bm, ring, base_z, b["soffit"], 8)
+            for side in (-1,1):
+                # Roof outlines are clipped in the processing stage.
+                for roof in b["arcade_roofs"][str(side)]:
+                    _create_prism(bm, roof, b["soffit"], top_z, 8, cap_bot=True)
+                    _create_prism(bm, roof, top_z, top_z+.3, 7)
+            for i in range(1,11):
+                center = a.lerp(end, i/11)
+                center.z = b["soffit"]+.18
+                _add_box_between(bm, center-across*3.5, center+across*3.5, .19,.23,8)
+                foot = center+across*2.7
+                foot.z = base_z
+                _add_cyl(bm,foot,.23,.23,center.z-base_z,10,8)
+            continue
+        if "supports" in b:
+            plinth_z = b["soffit"]
+            for ring in b["supports"]:
+                _create_prism(bm, ring, base_z, plinth_z, 4)
+            _create_prism(bm, fp, plinth_z, plinth_z+.1, 8, cap_bot=True)
+        else:
+            _create_prism(bm, fp, base_z, plinth_z, 4, cap_top=True)
 
         if is_poli:
             _create_prism(bm, fp, plinth_z, top_z, 8, cap_top=True)

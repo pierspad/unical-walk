@@ -23,7 +23,8 @@ from kits.bridge import build_ponte_bucci
 from kits.context import build_context_batch, build_landmarks_batch
 from kits.cubo import build_cubi_batch
 from kits.materials import apply_box_uv, build_material_library
-from kits.props import build_streetlights_batch, build_trees_batch
+from kits.props import build_streetlights_batch, build_tree_prototypes, build_trees_batch
+from kits.south_entrance import build_south_entrance
 
 
 def clear_scene() -> None:
@@ -57,8 +58,10 @@ def build_terrain_mesh(terrain: dict, mats: dict, col: bpy.types.Collection) -> 
 
     for j in range(ny - 1):
         for i in range(nx - 1):
-            f = bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
-            f.smooth = True
+            a, b = grid[j][i:i+2]
+            d, c = grid[j+1][i:i+2]
+            bm.faces.new((a, b, c)).smooth = True
+            bm.faces.new((a, c, d)).smooth = True
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("UniCal_Terrain_Mesh")
@@ -88,95 +91,27 @@ def sample_terrain_height(terrain: dict, x: float, y: float) -> float:
     return float((v00 * (1 - ax) + v10 * ax) * (1 - ay) + (v01 * (1 - ax) + v11 * ax) * ay)
 
 
-def build_roads_and_areas(roads: list[dict], areas: list[dict], terrain: dict, mats: dict, col: bpy.types.Collection) -> list[bpy.types.Object]:
-    """Build draped terrain ribbons for roads/footpaths and polygonal overlays for parks/parking/plazas/water."""
-    mat_list = [
-        mats["asphalt"],     # 0 vehicle roads
-        mats["paving"],      # 1 pedestrian paths / plazas
-        mats["grass_park"],  # 2 campus parks / green lawns
-        mats["water"],       # 3 water bodies
-        mats["curb"],        # 4 parking edge / curb
-    ]
-    bm = bmesh.new()
-
-    # 1. Grounded roads & footpaths following terrain closely
-    for r in roads:
-        pts = r["points"]
-        if len(pts) < 2:
-            continue
-        half_w = float(r["width"]) * 0.5
-        mat_idx = 1 if r["kind"] == "foot" else 0
-        lift = 0.30 if r["kind"] == "foot" else 0.24
-
-        left_verts = []
-        right_verts = []
-        for i, p in enumerate(pts):
-            cur = Vector((float(p[0]), float(p[1]), 0.0))
-            if i == 0:
-                nxt = Vector((float(pts[i + 1][0]), float(pts[i + 1][1]), 0.0))
-                tangent = nxt - cur
-            elif i == len(pts) - 1:
-                prv = Vector((float(pts[i - 1][0]), float(pts[i - 1][1]), 0.0))
-                tangent = cur - prv
-            else:
-                prv = Vector((float(pts[i - 1][0]), float(pts[i - 1][1]), 0.0))
-                nxt = Vector((float(pts[i + 1][0]), float(pts[i + 1][1]), 0.0))
-                tangent = nxt - prv
-            if tangent.length < 1e-4:
-                continue
-            tangent.normalize()
-            perp = Vector((tangent.y, -tangent.x, 0.0))
-            lp = cur - perp * half_w
-            rp = cur + perp * half_w
-            lz = sample_terrain_height(terrain, lp.x, lp.y) + lift
-            rz = sample_terrain_height(terrain, rp.x, rp.y) + lift
-            # Keep center raised slightly above terrain chord
-            left_verts.append(bm.verts.new((lp.x, lp.y, lz)))
-            right_verts.append(bm.verts.new((rp.x, rp.y, rz)))
-
-        for i in range(len(left_verts) - 1):
-            try:
-                f = bm.faces.new((left_verts[i], right_verts[i], right_verts[i + 1], left_verts[i + 1]))
-                f.material_index = mat_idx
-            except ValueError:
-                pass
-
-    # 2. Area polygons (parking, plazas, water, parks) gently draped above terrain
-    kind_cfg = {
-        "parking": (0, 0.12),
-        "plaza": (1, 0.14),
-        "green": (2, 0.08),
-        "water": (3, 0.18),
-    }
-    for a in areas:
-        k = a.get("kind")
-        if k not in kind_cfg:
-            continue
-        poly = a.get("polygon", [])
-        if len(poly) < 3:
-            continue
-        mat_idx, lift = kind_cfg[k]
-        # Fan from centroid so concave/hilly polygons conform nicely to slope
-        cx = sum(p[0] for p in poly) / len(poly)
-        cy = sum(p[1] for p in poly) / len(poly)
-        cz = sample_terrain_height(terrain, cx, cy) + lift
-        c_vert = bm.verts.new((cx, cy, cz))
-        ring = [bm.verts.new((float(p[0]), float(p[1]), sample_terrain_height(terrain, float(p[0]), float(p[1])) + lift)) for p in poly]
-        for i in range(len(ring)):
-            try:
-                f = bm.faces.new((c_vert, ring[i], ring[(i + 1) % len(ring)]))
-                f.material_index = mat_idx
-            except ValueError:
-                pass
-
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+def build_roads_and_areas(surfaces, mats, col):
+    materials = {"lines": "marking_white", "road": "asphalt", "parking": "asphalt", "foot": "sidewalk_pink",
+                 "court": "sidewalk_pink", "plaza": "paving", "green": "grass_park", "water": "water"}
+    mat_list = []
     mesh = bpy.data.meshes.new("UniCal_GroundLayers_Mesh")
-    bm.to_mesh(mesh)
-    bm.free()
-
+    vertices, faces, indices = {}, [], []
+    for kind, triangles in surfaces.items():
+        mat = mats[materials[kind]]
+        if mat not in mat_list:
+            mat_list.append(mat)
+        for tri in triangles:
+            a, b, c = tri
+            if (b[0]-a[0])*(c[1]-a[1]) < (b[1]-a[1])*(c[0]-a[0]):
+                tri.reverse()
+            faces.append(tuple(vertices.setdefault(tuple(v), len(vertices)) for v in tri))
+            indices.append(mat_list.index(mat))
+    mesh.from_pydata(list(vertices), [], faces)
     obj = bpy.data.objects.new("UniCal_GroundLayers", mesh)
     for m in mat_list:
         obj.data.materials.append(m)
+    mesh.polygons.foreach_set("material_index", indices)
     apply_box_uv(obj, scale=0.14)
     col.objects.link(obj)
     return [obj]
@@ -227,7 +162,14 @@ def make_camera(name: str, loc: tuple[float, float, float], target: tuple[float,
     return cam_obj
 
 
-def export_glb(objects: list[bpy.types.Object], out_path: pathlib.Path, export_yup: bool = True, webp_textures: bool = False) -> None:
+def export_glb(
+    objects: list[bpy.types.Object],
+    out_path: pathlib.Path,
+    export_yup: bool = True,
+    webp_textures: bool = False,
+    draco: bool = False,
+    webp_quality: int = 72,
+) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
@@ -244,7 +186,13 @@ def export_glb(objects: list[bpy.types.Object], out_path: pathlib.Path, export_y
         export_image_format="WEBP" if webp_textures else "AUTO",
     )
     if webp_textures:
-        kwargs["export_image_quality"] = 80
+        kwargs["export_image_quality"] = webp_quality
+    if draco:
+        kwargs["export_draco_mesh_compression_enable"] = True
+        kwargs["export_draco_mesh_compression_level"] = 6
+        kwargs["export_draco_position_quantization"] = 18
+        kwargs["export_draco_normal_quantization"] = 10
+        kwargs["export_draco_texcoord_quantization"] = 12
     bpy.ops.export_scene.gltf(**kwargs)
     mb = out_path.stat().st_size / (1024 * 1024)
     print(f"[export] {out_path.relative_to(ROOT)} ({mb:.2f} MB)")
@@ -290,9 +238,9 @@ def main() -> int:
 
     zone_objects: dict[str, list[bpy.types.Object]] = {}
     zone_objects["terrain"] = [build_terrain_mesh(terrain, mats, cols["terrain"])]
-    zone_objects["roads"] = build_roads_and_areas(roads, areas, terrain, mats, cols["roads"])
-    zone_objects["bridge"] = build_ponte_bucci(bridge, mats, cols["bridge"])
+    zone_objects["roads"] = build_roads_and_areas(json.loads((proc / "surfaces.json").read_text()), mats, cols["roads"])
     cubi_objs, cubi_floor_objs, enterable_meta = build_cubi_batch(cubi_list, mats, cols["cubi"], bridge_data=bridge)
+    zone_objects["bridge"] = build_ponte_bucci(bridge, mats, cols["bridge"], enterable_meta) + build_south_entrance(bridge, terrain, mats, cols["bridge"])
     zone_objects["cubi"] = cubi_objs + cubi_floor_objs
     zone_objects["landmarks"] = build_landmarks_batch(landmark_list, mats, cols["landmarks"])
     zone_objects["context"] = build_context_batch(context_list, mats, cols["context"])
@@ -312,7 +260,37 @@ def main() -> int:
     axis = Vector((bridge["axis"][0], bridge["axis"][1], 0.0)).normalized()
     right = Vector((axis.y, -axis.x, 0.0)).normalized()
 
+    # Spawn right on Piazza Ingresso Sud looking straight north up the flag-lined ramp between 0C & 0B!
+    se = bridge.get("south_entrance") or {}
+    plaza_info = se.get("plaza")
+    pens_info = se.get("pensilina_platform")
+    plaza_z = float(prof[0]["deck_z"])
+    if plaza_info:
+        pcx, pcy = float(plaza_info["center"][0]), float(plaza_info["center"][1])
+        # Position slightly right-of-center on South Plaza so monument stele frames the left,
+        # flag-lined ramp leads straight ahead, and Pensiline are visible on the right!
+        omino_spawn_b = (
+            pcx - axis.x * 13 + right.x * 5.5,
+            pcy - axis.y * 13 + right.y * 5.5,
+            plaza_z + 0.15,
+        )
+    else:
+        omino_spawn_b = (prof[0]["x"] - axis.x * 12.0, prof[0]["y"] - axis.y * 12.0, plaza_z + 0.15)
+
+    pens_cx = float(pens_info["center"][0]) if pens_info else 117.7
+    pens_cy = float(pens_info["center"][1]) if pens_info else -695.6
+    pens_gz = sample_terrain_height(terrain, pens_cx, pens_cy)
+
+    def station_point(u, s, h):
+        x = prof[0]["x"] + right.x*u + axis.x*s
+        y = prof[0]["y"] + right.y*u + axis.y*s
+        return (x, y, sample_terrain_height(terrain, x, y)+h)
+
     cam_specs = {
+        "terminal_walk": ("Dalle pensiline", station_point(28, -4.5, 1.8), station_point(10, -2, 1.8), 24, "walk"),
+        "court_walk": ("Cortile DeMaCS", station_point(61, 768, 1.8), station_point(0, 766, 1.8), 24, "walk"),
+        "court_1b": ("Scala 1B · Cortile 2", station_point(32.3, 69, 1.8), station_point(33, 85, 1), 24, "walk"),
+        "south_lower": ("Accesso coperto", station_point(6.6, 24, 1.8), station_point(6.6, 60, 1.8), 24, "walk"),
         "overview": (
             "Vista Aerea",
             (p_mid["x"] + right.x * 380 - axis.x * 460, p_mid["y"] + right.y * 380 - axis.y * 460, p_mid["deck_z"] + 195),
@@ -320,10 +298,24 @@ def main() -> int:
             30.0,
             "orbit",
         ),
+        "pensiline": (
+            "Pensiline & Ingresso Sud",
+            station_point(12, -60, 33),
+            station_point(10, 4, 3),
+            24.0,
+            "orbit",
+        ),
+        "demacs_scale": (
+            "DeMaCS & Ponte (Scala)",
+            station_point(106, 737, 38),
+            station_point(30, 770, 7),
+            28.0,
+            "orbit",
+        ),
         "bridge_south": (
             "Ponte Bucci (Sud)",
-            (p_south["x"], p_south["y"], p_south["deck_z"] + 1.85),
-            (p_q1["x"], p_q1["y"], p_q1["deck_z"] + 1.85),
+            (omino_spawn_b[0], omino_spawn_b[1], omino_spawn_b[2] + 1.68),
+            (prof[4]["x"], prof[4]["y"], prof[4]["deck_z"] + 1.68),
             24.0,
             "walk",
         ),
@@ -402,14 +394,40 @@ def main() -> int:
     )
     print(f"[unity-prefabs] Exported {len(prefab_defs)} prefab GLBs + {len(instances_out)} instances -> exports/unity/instances.json")
 
-    # Export unified WebP-compressed GLB for fast Web & GitHub Pages loading
+    # Build 6 lightweight LOD tree prototype meshes for Web GLB instancing + Draco compression!
+    proto_col = make_collection("_WebTreeProtos")
+    proto_objs = build_tree_prototypes(mats, proto_col)
+
+    # Downscale oversized (>512px) packed images to 512px strictly for the fast Web GLB export
+    resized_imgs = []
+    for img in bpy.data.images:
+        if img.size[0] > 512 or img.size[1] > 512:
+            if not img.packed_file:
+                try:
+                    img.pack()
+                except Exception:
+                    continue
+            orig_w, orig_h = img.size[0], img.size[1]
+            scale = 512.0 / max(orig_w, orig_h)
+            img.scale(max(1, int(orig_w * scale)), max(1, int(orig_h * scale)))
+            resized_imgs.append(img.name)
+    if resized_imgs:
+        print(f"[web-opt] Downscaled {len(resized_imgs)} textures to <=512px for fast web download")
+
+    # Export unified Draco + WebP compressed Web GLB (uses tiny LOD tree prototypes instead of 152k baked trees!)
+    web_objs = [o for o in all_objs if o.name != "UniCal_Trees"] + proto_objs
     web_glb = ROOT / "exports" / "web" / "unical_campus.glb"
-    export_glb(all_objs, web_glb, export_yup=True, webp_textures=True)
+    export_glb(web_objs, web_glb, export_yup=True, webp_textures=True, draco=True, webp_quality=72)
 
     # Copy to web/public/models/ for zero-config serving
     web_public = ROOT / "web" / "public" / "models" / "unical_campus.glb"
     web_public.parent.mkdir(parents=True, exist_ok=True)
     web_public.write_bytes(web_glb.read_bytes())
+
+    # Remove temp proto collection from Blender master scene before saving
+    for po in proto_objs:
+        bpy.data.objects.remove(po, do_unlink=True)
+    bpy.data.collections.remove(proto_col)
 
     # Save Blender master scene for direct inspection / manual tweaking
     blend_path = ROOT / "blender" / "unical_campus.blend"
@@ -453,24 +471,43 @@ def main() -> int:
             "walk",
         )
 
-    # Export compact building colliders (AABB for solid buildings, wall segments for enterable Cubi!)
+    # Footprint walls at street level. Elevated wings have a separate height range.
     enterable_ids = {m["id"] for m in enterable_meta}
     colliders = []
     wall_colliders = []
+    # The southern ramp has solid sides up to the covered entrance.
+    for side in (-1, 1):
+        for a, end in zip(prof[:3], prof[1:4]):
+            wall_colliders.append([a["x"]+side*4.48*right.x, -a["y"]-side*4.48*right.y,
+                                   end["x"]+side*4.48*right.x, -end["y"]-side*4.48*right.y,
+                                   min(a["ground_z"],end["ground_z"])-2, max(a["deck_z"],end["deck_z"])+.6])
     for b in buildings:
-        if b["id"] in enterable_ids:
-            continue
         fp = b.get("footprint", [])
         if len(fp) < 3:
             continue
+        if "supports" in b:
+            for ring in b["supports"]:
+                for a, end in zip(ring, ring[1:] + ring[:1]):
+                    wall_colliders.append([a[0], -a[1], end[0], -end[1], b["base_z"]-4, b["top_z"]])
+            continue
+        # Follow actual walls at street level, including the foundations beneath
+        # enterable lobbies. A rotated bounding box would close narrow alleys.
+        if b["cubo_role"] != "bridge_wing":
+            upper = b["bridge_deck_z"] - 0.6 if b["id"] in enterable_ids else b["top_z"]
+            for a, end in zip(fp, fp[1:] + fp[:1]):
+                wall_colliders.append([a[0], -a[1], end[0], -end[1], b["base_z"]-2, upper])
+            continue
         xs_b = [float(p[0]) for p in fp]
         zs_b = [float(-p[1]) for p in fp]  # Blender +Y -> glTF -Z
+        # For monumental elevated white bridge wings (29B, 32B, etc.), lift collider base to deck_z - 0.8
+        # so cars & Omino pass freely through the 11 m open Piano Terra underpass!
+        col_y0 = b["bridge_deck_z"] - .8
         colliders.append([
             round(min(xs_b), 1),
             round(min(zs_b), 1),
             round(max(xs_b), 1),
             round(max(zs_b), 1),
-            round(float(b["base_z"]) - 2.0, 1),
+            round(col_y0, 1),
             round(float(b["top_z"]), 1),
         ])
     for em in enterable_meta:
@@ -482,6 +519,36 @@ def main() -> int:
                 round(em["lobby_z"] + 3.8, 2),
             ])
 
+    # Export compact green polygons for real-time 3D instanced grass tufts in Three.js
+    grass_zones = []
+    if se.get("unical_lawn"):
+        ul = se["unical_lawn"]
+        grass_zones.append({
+            "priority": 1,
+            "polygon": [[round(float(px), 1), round(-float(py), 1)] for px, py in ul["polygon"]],
+        })
+    for a in areas:
+        if a.get("kind") == "green" and float(a.get("area_m2", 0)) >= 250.0:
+            poly = a.get("polygon", [])
+            if len(poly) >= 3:
+                cx_a = sum(p[0] for p in poly) / len(poly)
+                cy_a = sum(p[1] for p in poly) / len(poly)
+                # Prioritize lawns near Ponte Bucci & South Entrance
+                near = (abs(cx_a) < 260.0 and -820.0 < cy_a < 700.0)
+                if near or len(grass_zones) < 22:
+                    grass_zones.append({
+                        "priority": 2 if near else 3,
+                        "polygon": [[round(float(px), 1), round(-float(py), 1)] for px, py in poly],
+                    })
+
+    # Compact tree instances array for Three.js spatial chunked LOD InstancedMesh: [x, y, z, yaw, scale, kindIdx]
+    kind_map = {"oak": 0, "pine": 1, "cypress": 2}
+    tree_instances_gltf = []
+    for t in trees:
+        tx, ty, tz = blender_to_gltf((float(t["x"]), float(t["y"]), float(t["z"])))
+        yaw = round(float((hash((t["x"], t["y"])) % 360) * math.pi / 180.0), 2)
+        tree_instances_gltf.append([tx, ty, tz, yaw, round(float(t.get("scale", 1.0)), 2), kind_map.get(t.get("kind", "oak"), 0)])
+
     manifest = {
         "name": cfg["name"],
         "version": cfg["version"],
@@ -492,10 +559,12 @@ def main() -> int:
         "sun": cfg["sun"],
         "colliders": colliders,
         "wall_colliders": wall_colliders,
+        "grass_zones": grass_zones[:28],
+        "tree_instances": tree_instances_gltf,
         "enterable_cubi_count": len(enterable_meta),
         "spawns": {
             "omino": {
-                "pos": blender_to_gltf((p_south["x"], p_south["y"], p_south["deck_z"] + 0.15)),
+                "pos": blender_to_gltf(omino_spawn_b),
                 "heading": [round(float(axis.x), 4), 0.0, round(float(-axis.y), 4)],
             },
             "omino_covered": {
@@ -507,6 +576,9 @@ def main() -> int:
                 "heading": [round(float(car_heading_b[0]), 4), 0.0, round(float(-car_heading_b[1]), 4)],
             },
         },
+        "deck_profile": [[v["s"], v["deck_z"], v["ground_z"]] for v in prof],
+        "deck_drop": bridge["lower_height_m"],
+        "deck_width": bridge["width_m"],
         "bridge_spine_gltf": {
             "start": blender_to_gltf((bridge["start"][0], bridge["start"][1], p_south["deck_z"])),
             "end": blender_to_gltf((bridge["end"][0], bridge["end"][1], p_north["deck_z"])),
@@ -550,11 +622,12 @@ def main() -> int:
         configure_render_engine()
         renders_dir = ROOT / "renders"
         renders_dir.mkdir(parents=True, exist_ok=True)
-        for cid in ("overview", "bridge_mid", "cubi_side", "bridge_south"):
+        for cid in ("overview", "demacs_scale", "pensiline", "bridge_mid", "cubi_side", "bridge_south"):
             _label, pos, tgt, lens, _mode = cam_specs[cid]
             cam = make_camera(f"Cam_{cid}", pos, tgt, lens)
             bpy.context.scene.camera = cam
-            out_png = renders_dir / f"{cid}.png"
+            out_name = "south_pensiline" if cid == "pensiline" else cid
+            out_png = renders_dir / f"{out_name}.png"
             bpy.context.scene.render.filepath = str(out_png)
             bpy.ops.render.render(write_still=True)
             print(f"[render] {out_png.relative_to(ROOT)}")

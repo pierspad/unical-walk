@@ -210,7 +210,15 @@ def main() -> int:
         v01, v11 = rel_z[j0 + 1, i0], rel_z[j0 + 1, i0 + 1]
         return float((v00 * (1 - ax) + v10 * ax) * (1 - ay) + (v01 * (1 - ax) + v11 * ax) * ay)
 
-    # Load OSM
+    # Load ground-truth metric archive if available
+    gt_path = ROOT / "data" / "ground_truth" / "unical_measurements.json"
+    gt_spec = {}
+    if gt_path.exists():
+        gt_spec = json.loads(gt_path.read_text(encoding="utf-8")).get("architectural_spec_m", {})
+        print(f"[process] Loaded ground-truth spec from {gt_path.relative_to(ROOT)}: {gt_spec}")
+
+    # Load OSM early so we can carve the DEM valley bulge under Ponte Pietro Bucci
+    # and grade flat pads for Pensiline & Piazza Ingresso Sud!
     osm = json.loads((RAW_DIR / "osm_unical.json").read_text(encoding="utf-8"))
     nodes: dict[int, tuple[float, float]] = {}
     node_tags: dict[int, dict] = {}
@@ -252,6 +260,7 @@ def main() -> int:
     axis = eigvecs[:, int(np.argmax(eigvals))]
     if axis[1] < 0:
         axis = -axis
+    right_vec = np.array([axis[1], -axis[0]], dtype=np.float64)
     t_vals = (arr - mean_xy) @ axis
     t_min, t_max = float(t_vals.min()), float(t_vals.max())
     spine_start = mean_xy + axis * t_min
@@ -259,32 +268,77 @@ def main() -> int:
     spine_line = LineString([tuple(spine_start), tuple(spine_end)])
     bridge_len = float(spine_line.length)
 
-    # Sample terrain under the bridge spine to establish a realistic gently-sloping or level viaduct profile
+    # --- Terrain Calibration (Carve DEM building-roof bulge + Grade flat pads!) ---
+    carve_max = float(gt_spec.get("valley_dem_carve_max_m", 8.8))
+
+    def _c2_smoothstep(t: float) -> float:
+        t = max(0.0, min(1.0, t))
+        return t * t * (3.0 - 2.0 * t)
+
+    # A. Carve AWS Terrarium's building-roof bulge along the central campus viaduct valley
+    for j, y in enumerate(ys):
+        for i, x in enumerate(xs):
+            dxy = np.array([float(x), float(y)]) - spine_start
+            s_val = float(np.dot(dxy, axis))
+            d_perp = abs(float(np.dot(dxy, right_vec)))
+            if d_perp < 105.0 and 35.0 < s_val < bridge_len - 35.0:
+                if d_perp <= 55.0:
+                    w_perp = 1.0
+                else:
+                    w_perp = math.cos(((d_perp - 55.0) / 50.0) * (math.pi * 0.5)) ** 2
+                if s_val < 110.0:
+                    w_s = _c2_smoothstep((s_val - 35.0) / 75.0)
+                elif s_val > bridge_len - 110.0:
+                    w_s = _c2_smoothstep((bridge_len - 35.0 - s_val) / 75.0)
+                else:
+                    w_s = 1.0
+                rel_z[j, i] -= carve_max * w_perp * w_s
+
+    def _sample_grid_z(x: float, y: float) -> float:
+        fx = max(0.0, min(len(xs) - 1.001, (x - gx0) / step))
+        fy = max(0.0, min(len(ys) - 1.001, (y - gy0) / step))
+        i0, j0 = int(fx), int(fy)
+        ax, ay = fx - i0, fy - j0
+        v00, v10 = rel_z[j0, i0], rel_z[j0, i0 + 1]
+        v01, v11 = rel_z[j0 + 1, i0], rel_z[j0 + 1, i0 + 1]
+        return float((v00 * (1 - ax) + v10 * ax) * (1 - ay) + (v01 * (1 - ax) + v11 * ax) * ay)
+
+    # Longitudinal stations measured from the southern end of the OSM spine.
+    # Interpolate design grades between spot heights, not between DEM rooftops.
+    # The upper deck enters at plaza level. Ground falls away on its sides.
+    stations = [0, 18, 60, 110, 320, 500, 720, 780, 1100, 1250, bridge_len]
+    deck_asl = [220, 220.4, 222.4, 223, 223, 223, 223, 223, 223, 224, 225]
+    ground_asl = [219.7, 217.85, 216.75, 211.5, 211, 212, 211, 211, 211, 212, 219]
+    xx, yy = np.meshgrid(xs - spine_start[0], ys - spine_start[1])
+    station = xx * axis[0] + yy * axis[1]
+    across = xx * right_vec[0] + yy * right_vec[1]
+    def blend_pad(target, distance, margin):
+        t = np.clip(distance / margin, 0, 1)
+        rel_z[:] += (target - ref_z - rel_z) * (1 - t*t*(3 - 2*t))
+
+    # Keep service crossings below the lower deck. Blend to unmodified hillsides.
+    blend_pad(np.interp(station, stations, ground_asl),
+              np.maximum.reduce([abs(across)-35, -station-36, station-bridge_len]), 48)
+    # The return path runs below the forecourt along the face of the ramp.
+    blend_pad(218.72, np.maximum.reduce([5-across, across-26, -station-5, station-4]), 10)
+    blend_pad(219.78, np.maximum.reduce([across+5, -across-26, -station-25, station+3]), 8)
+    # Terrace outside 1B, two descending flights to the 2B service court.
+    terrace = np.interp(station, [43, 73, 78, 88, 104], [217.65,216.9,215.95,214.8,212])
+    blend_pad(terrace, np.maximum.reduce([23-across, across-55, 42-station, station-104]), 12)
+    # East bus apron and plaza are distinct terraces.
+    blend_pad(218.72, np.maximum.reduce([20-across, across-51, -station-34, station-9]), 10)
+    # DeMaCS: underpass at 211 m, rising towards the car park to the east.
+    court = 211 + np.interp(across, [24, 60, 76, 110], [0, 2, 3.8, 3.8])
+    blend_pad(court, np.maximum.reduce([-across-52, across-107, 720-station, station-856]), 38)
+
+    # Sample calibrated terrain under the bridge spine
     samples_t = np.linspace(0.0, bridge_len, max(40, int(bridge_len // 15)))
     spine_terrain_z = []
     for s in samples_t:
         px, py = spine_start + axis * s
-        spine_terrain_z.append(sample_rel_z(float(px), float(py)))
-    # Ponte Bucci bridges the valleys above ground: compute smooth high deck profile
-    max_ground = float(max(spine_terrain_z))
-    end_south_z = float(spine_terrain_z[0])
-    end_north_z = float(spine_terrain_z[-1])
-    min_clear = float(cfg["campus"]["bridge_min_clearance_m"])
-    # Ensure deck stays smoothly elevated above the whole valley while meeting hills cleanly
-    deck_base_south = max(end_south_z + 1.5, max_ground - 4.0)
-    deck_base_north = max(end_north_z + 1.5, max_ground - 8.0)
-    # Keep a subtle architectural profile (flat middle with gentle ramps if needed)
-    profile_z = []
-    for idx, s in enumerate(samples_t):
-        u = s / bridge_len
-        linear_z = deck_base_south * (1.0 - u) + deck_base_north * u
-        needed_z = spine_terrain_z[idx] + min_clear
-        profile_z.append(max(linear_z, needed_z))
-    # Smooth deck profile heavily so bridge deck feels like a real viaduct, not a roller coaster
-    deck_z_arr = gaussian_smooth_2d(np.array([[v] for v in profile_z], dtype=np.float64), 2.5)[:, 0]
-    # Keep deck slightly above max bump everywhere
-    for idx in range(len(deck_z_arr)):
-        deck_z_arr[idx] = max(deck_z_arr[idx], spine_terrain_z[idx] + 2.2)
+        spine_terrain_z.append(_sample_grid_z(float(px), float(py)))
+
+    deck_z_arr = np.interp(samples_t, stations, deck_asl) - ref_z
 
     bridge_profile = [
         {
@@ -310,7 +364,7 @@ def main() -> int:
         (gx0 + 4.0, gy1 - 4.0),
     ])
     bridge_half_w = float(cfg["campus"]["bridge_width_m"]) * 0.5
-    bridge_clear_corridor = spine_line.buffer(bridge_half_w + 1.1, cap_style=1)
+    bridge_clear_corridor = spine_line.buffer(max(8.35, bridge_half_w + 1.1), cap_style=1)
 
     # 2. Extract buildings (ways + multipolygon relations)
     def build_area(el: dict) -> Polygon | None:
@@ -375,6 +429,10 @@ def main() -> int:
         if "ponte pietro bucci" in name_lc or "ponte p. bucci" in name_lc:
             return
 
+        # Skip Consorzio Autolinee ticket kiosk (built precisely inside south_entrance.py)
+        if bid == "w1171539697":
+            return
+
         # Keep the full 1.35 km Ponte Pietro Bucci walkway strictly unobstructed
         if poly.intersects(bridge_clear_corridor):
             clipped = poly.difference(bridge_clear_corridor)
@@ -415,28 +473,49 @@ def main() -> int:
         ground_max = max(perim_zs)
         ground_avg = sum(perim_zs) / len(perim_zs)
 
-        # Ensure Cubi flanking Ponte Bucci reach slightly above bridge deck cleanly
+        b_name = (tags.get("name") or tags.get("ref") or "").strip()
+        m_ref = re.match(r"^(\d+)([A-Da-d])$", b_name)
+        ref_letter = m_ref.group(2).upper() if m_ref else ""
+
         base_z = ground_min
         top_z = ground_max + height
+        cubo_role = ""
+        bridge_z_here = round(sample_deck_z(cx, cy), 2)
+
         if category == "cubo":
-            bridge_z_here = sample_deck_z(cx, cy)
-            # Grounded cleanly just below the lowest hillside corner (no absurd -12m underground box!)
-            # Real UniCal Cubi sit on the valley floor (~5-6m below bridge) and rise ~12.5m above the bridge deck.
-            top_z = max(bridge_z_here + 12.5, ground_avg + height)
             base_z = ground_min - 1.5
+            tower_above_deck = float(gt_spec.get("cubo_tower_above_deck", 11.2))
+            annex_h = float(gt_spec.get("cubo_annex_AD_height", 8.4))
+            area_m2 = float(poly.area)
+            if ref_letter in ("A", "D") or dist_bridge > 22.0:
+                cubo_role = "annex"
+                levels = 2.0
+                top_z = ground_avg + annex_h
+            elif ref_letter in ("B", "C") and dist_bridge <= 15.0 and np.ptp(np.array(ext_coords) @ axis) < 20.5:
+                cubo_role = "bridge_wing"
+                levels = 3.0
+                top_z = bridge_z_here + tower_above_deck
+            else:
+                cubo_role = "tower"
+                levels = 4.0
+                top_z = max(bridge_z_here + tower_above_deck, ground_avg + 16.0)
 
         # Ensure CCW winding for clean outward normals
         if poly.exterior.is_ccw is False:
             ext_coords = list(reversed(ext_coords))
 
         category_counts[category] += 1
+        south_blind_wall = (category == "cubo" and b_name.upper() in ("0B", "0C"))
         buildings.append({
             "id": bid,
             "name": tags.get("name", tags.get("ref", "")),
             "ref": tags.get("ref", ""),
             "category": category,
+            "cubo_role": cubo_role,
+            "bridge_deck_z": bridge_z_here,
             "landmark_kind": landmark_kind or "",
             "building_type": btag,
+            "layer": parse_float(tags.get("layer"), 0),
             "levels": round(float(levels), 1),
             "height": round(float(top_z - ground_avg), 2),
             "base_z": round(float(base_z), 2),
@@ -449,6 +528,7 @@ def main() -> int:
             "footprint": [[round(float(px), 2), round(float(py), 2)] for px, py in ext_coords],
             "roof_shape": tags.get("roof:shape", "flat"),
             "colour": tags.get("building:colour", ""),
+            "south_blind_wall": south_blind_wall,
         })
 
     for wid, w in ways.items():
@@ -494,7 +574,7 @@ def main() -> int:
             continue
 
         hw = tags.get("highway")
-        if hw in ROAD_WIDTHS and not is_closed:
+        if hw in ROAD_WIDTHS and tags.get("area") != "yes" and wid != 1182515501:
             line = LineString(pts).intersection(terrain_box)
             if line.is_empty:
                 continue
@@ -525,6 +605,8 @@ def main() -> int:
                     "kind": kind,
                     "width": round(float(width), 2),
                     "bridge": tags.get("bridge") == "yes",
+                    "layer": parse_float(tags.get("layer"), 0),
+                    "tunnel": tags.get("tunnel") in ("yes", "building_passage"),
                     "points": coords3d,
                 })
         elif is_closed:
@@ -551,6 +633,13 @@ def main() -> int:
                         "avg_z": round(sample_rel_z(poly.centroid.x, poly.centroid.y), 2),
                         "polygon": coords,
                     })
+
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    from campus_surfaces import build_surfaces, open_passages
+    open_passages(buildings, roads)
+    surfaces, paved = build_surfaces(roads, areas, buildings, spine_start, axis, right_vec,
+                                     gx0, gy0, step, rel_z)
+    (OUT_DIR / "surfaces.json").write_text(json.dumps(surfaces), encoding="utf-8")
 
     # 4. Extract OSM trees & scatter natural Mediterranean trees on green polygons
     rng = np.random.default_rng(42)
@@ -586,7 +675,7 @@ def main() -> int:
             p = Point(tx, ty)
             if not poly.contains(p):
                 continue
-            if bridge_guard.contains(p):
+            if bridge_guard.contains(p) or paved.contains(p):
                 continue
             if bldg_guard is not None and bldg_guard.contains(p):
                 continue
@@ -601,7 +690,6 @@ def main() -> int:
             })
 
     # Write processed JSON files
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
     terrain_out = {
         "x_min": round(gx0, 2),
         "x_max": round(gx1, 2),
@@ -615,6 +703,52 @@ def main() -> int:
         "z_max": round(float(rel_z.max()), 2),
         "heights": [[round(float(v), 2) for v in row] for row in rel_z],
     }
+    # Extract exact OSM South Entrance & Pensiline features for dedicated builder
+    def _extract_poly_feature(wid: int) -> dict | None:
+        w = ways.get(wid)
+        if not w:
+            return None
+        pts = [nodes[n] for n in w["nodes"] if n in nodes]
+        if len(pts) < 3:
+            return None
+        if pts[0] == pts[-1]:
+            pts = pts[:-1]
+        cx, cy = Polygon(pts).centroid.coords[0]
+        return {
+            "id": f"w{wid}",
+            "polygon": [[round(float(p[0]), 2), round(float(p[1]), 2)] for p in pts],
+            "center": [round(float(cx), 2), round(float(cy), 2)],
+            "ground_z": round(sample_rel_z(cx, cy), 2),
+        }
+
+    def _extract_line_feature(wid: int) -> dict | None:
+        w = ways.get(wid)
+        if not w:
+            return None
+        pts = [nodes[n] for n in w["nodes"] if n in nodes]
+        if len(pts) < 2:
+            return None
+        return {
+            "id": f"w{wid}",
+            "points": [[round(float(p[0]), 2), round(float(p[1]), 2), round(sample_rel_z(p[0], p[1]), 2)] for p in pts],
+        }
+
+    south_entrance = {
+        "plaza": _extract_poly_feature(1182515501),
+        "island": _extract_poly_feature(440912259),
+        "pensilina_platform": _extract_poly_feature(120516827),
+        "bus_lanes": [f for wid in (120516823, 120516822, 120516824) if (f := _extract_line_feature(wid)) is not None],
+        "ticket_kiosk": _extract_poly_feature(1171539697),
+        "court_stairs": [
+            dict(feature, count=int(ways[wid]["tags"]["step_count"]))
+            for wid in (1159680955, 1174294889)
+            if (feature := _extract_line_feature(wid)) and ways[wid]["tags"].get("step_count")
+        ],
+        "side_path": _extract_line_feature(217911670),
+        "plaza_steps": _extract_line_feature(1171539694),
+        "unical_lawn": _extract_poly_feature(1279323527),
+    }
+
     bridge_out = {
         "name": "Ponte Pietro Bucci",
         "start": [round(float(spine_start[0]), 2), round(float(spine_start[1]), 2)],
@@ -625,7 +759,10 @@ def main() -> int:
         "upper_clearance_m": float(cfg["campus"]["bridge_upper_deck_clearance_m"]),
         "lower_height_m": float(cfg["campus"]["bridge_lower_deck_height_m"]),
         "profile": bridge_profile,
+        "crossings": [round(float((np.mean(b["footprint"], axis=0)-spine_start) @ axis), 2)
+                      for b in buildings if b["cubo_role"] == "bridge_wing" and b["name"].endswith("B")],
         "anfiteatro": anfiteatro_poly,
+        "south_entrance": south_entrance,
     }
     summary = {
         "origin": cfg["origin"],
