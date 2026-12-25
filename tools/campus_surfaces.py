@@ -206,4 +206,5 @@ def open_passages(buildings, roads):
         if any(part.interiors for part in parts):
             continue
         b["supports"] = [list(part.exterior.coords)[:-1] for part in parts if part.area > 1]
+        b["top_z"] = max(float(b["top_z"]), float(b["ground_max"]) + 5.5)
         b["soffit"] = min(b["top_z"]-1.5, b["ground_max"]+4.0)

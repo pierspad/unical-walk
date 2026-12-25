@@ -19,6 +19,7 @@ data/captures/
 data/pipeline_runs/*/colmap/
 data/pipeline_runs/*/openmvs/
 data/pipeline_runs/*/frames/
+data/pipeline_runs/*.txt
 exports/
 renders/
 *.blend

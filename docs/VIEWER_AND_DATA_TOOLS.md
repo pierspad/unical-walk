@@ -49,11 +49,15 @@ Sul portale self-service gratuito [MASE / Geoportale Nazionale](https://sim.mase
 Salva lo ZIP o i `.tif` in **`data/raw/lidar_mase/`** (già esclusa dal `.gitignore`: **non** caricare i raster pesanti su GitHub), poi estrai le altezze filtrate per ogni palazzo:
 
 ```bash
-.venv/bin/pip install rasterio        # solo la prima volta
+.venv/bin/python3 -m pip install rasterio   # solo la prima volta
 .venv/bin/python3 tools/ingest_lidar.py
 ```
 
-Lo script genera `data/ground_truth/lidar_heights.json` (leggero, citando `MASE CC BY 4.0`, sicuro da committare). Al successivo `./0_start.sh --rebuild`, `tools/process_data.py` usa automaticamente le altezze LiDAR ad alta qualità sugli edifici di contesto e landmark senza altezza esplicita OSM o piani già verificati sul posto.
+Lo script genera due output leggeri e sicuri da committare su GitHub (con attribuzione obbligatoria **`MASE Geoportale Nazionale PST (CC BY 4.0)`**):
+- `data/ground_truth/lidar_heights.json` — quote terreno/tetto per edificio, 3 livelli di qualità (`high` tetto compatto, `stepped` multilivello, `low` post-rilievo/outlier) e `roof_hint` (`flat`/`pitched`/`stepped`).
+- `data/ground_truth/lidar_dtm_grid.json.gz` — terreno bare-earth **DTM `1×1 m`** ricampionato sulla griglia del campus + **Canopy Height Model (`5 m`)** per scalare realisticamente gli alberi.
+
+Al successivo `./0_start.sh --rebuild`, `tools/process_data.py` usa automaticamente il DTM `1×1 m` (disattivando il carving manuale Terrarium), le altezze reali degli edifici/tetti e il CHM per gli alberi, esponendo tutto anche in **Studio Dati 2D** e nell'esportazione **JSON**.
 
 ## Flusso completo (dal telefono al 3D)
 

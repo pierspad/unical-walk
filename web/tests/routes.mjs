@@ -64,7 +64,8 @@ try {
     const stats = {};
     for (const [name, [start,...points]] of Object.entries(paths)) {
       const [a,b] = xy(...start);
-      const floor = groundHeightAt(a,b,name === "lobby3B" ? 31 : 28.8);
+      const startCeil = name === "lobby3B" ? 31 : ["vermicelli", "polifunzionale", "arcade", "curved"].includes(name) ? 32.0 : 28.8;
+      const floor = groundHeightAt(a,b,startCeil);
       if (floor == null) throw Error(name+" missing starting surface");
       actor.pos.set(a,floor,b);
       actor.vel.set(0,0,0);

@@ -57,10 +57,20 @@
     "valley_dem_carve_max_m": 8.8
   },
   "lidar_status": {
-    "provider": "PCN Ministero Ambiente (PST-A EL.LIDAR.CALABRIA.1x1 / 2x2)",
-    "endpoint": "http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/servizi-LiDAR/LIDAR_CALABRIA.map",
-    "coverage_at_unical": false,
-    "detail": "PST-A LiDAR only covers 1st-4th order river floodplains (Crati valley); GetMap over Arcavacata hilltop returns blank 334-byte PNG tiles and GetFeatureInfo returns 503. Google Earth 3D probes + valley bulge carving are used as authoritative calibration."
+    "provider": "Ministero dell'Ambiente e della Sicurezza Energetica (MASE) — Geoportale Nazionale / Piano Straordinario di Telerilevamento (PST)",
+    "portal": "https://sim.mase.gov.it/portalediaccesso/mappe/#/viewer/new",
+    "license": "CC BY 4.0",
+    "coverage_at_unical": true,
+    "resolution_m": 1.0,
+    "layers": [
+      "LiDAR DTM Mosaic (Grid 1x1)",
+      "LiDAR DSM First Mosaic (Grid 1x1)"
+    ],
+    "derived_outputs": [
+      "data/ground_truth/lidar_heights.json",
+      "data/ground_truth/lidar_dtm_grid.json.gz"
+    ],
+    "detail": "Full 1x1m bare-earth DTM and DSM First coverage across Arcavacata/UniCal (858/858 buildings) obtained via the new MASE self-service portal (the legacy PCN WMS endpoint remained unavailable). Buildings built after the PST flight show DSM-DTM ~ 0 m and fall back to OSM/survey heights."
   },
   "reference_photos": {
     "demacs_scale": "reference/photos_private/google_earth_2026_12_25/ge_07_demacs_bridge_scale.jpg",

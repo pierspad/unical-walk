@@ -16,7 +16,8 @@ Questa guida permette a chiunque di clonare **`unical-walk`** + **[OrbisCam](htt
   - [x] **AWS / Mapzen Terrarium DEM** (quota base del terreno).
   - [x] **ESA WorldCover (`CC BY 4.0`)** (copertura arborea via `tools/worldcover.py`).
   - [x] **Mapillary (`CC BY-SA 4.0`)** e **Wikimedia Commons** (foto stradali geotaggate).
-  - [ ] Portali regionali / nazionali (es. DBT/CTR, LiDAR DTM/DSM) verificando licenza, epoca e datum verticale.
+  - [x] **MASE Geoportale Nazionale / PST LiDAR `1×1 m` (`CC BY 4.0`)** (portale self-service `sim.mase.gov.it` + `tools/ingest_lidar.py` → altezze edifici, DTM bare-earth e CHM alberi).
+  - [ ] Altri portali regionali / comunali (es. DBT/CTR) verificando licenza, epoca e datum verticale.
   - [ ] **Vietato:** scraping automatico o ricostruzione 3D da Google Earth / Street View / Google Maps.
 - [ ] Esegui `tools/process_data.py` e controlla `data/processed/*.json` (coordinate ENU metriche in `+X Est, +Y Nord, +Z Su`).
 

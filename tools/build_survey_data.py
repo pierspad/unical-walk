@@ -19,6 +19,7 @@ ANNOTATIONS_PATH = ROOT / "data" / "ground_truth" / "annotations.json"
 RAW_OSM_PATH = ROOT / "data" / "raw" / "osm_unical.json"
 BUILDINGS_PATH = ROOT / "data" / "processed" / "buildings.json"
 DIRECTORY_PATH = ROOT / "data" / "ground_truth" / "campus_directory.json"
+LIDAR_PATH = ROOT / "data" / "ground_truth" / "lidar_heights.json"
 ROADS_PATH = ROOT / "data" / "processed" / "roads.json"
 AREAS_PATH = ROOT / "data" / "processed" / "areas.json"
 BENCHES_PATH = ROOT / "data" / "processed" / "benches.json"
@@ -97,6 +98,22 @@ def build_campus_map_json() -> dict:
             max_lon = lo
 
     directory = load_json(DIRECTORY_PATH, {"departments": [], "places": []})
+    lidar_raw = load_json(LIDAR_PATH, {})
+    lidar_map = lidar_raw.get("buildings", {})
+
+    def _compact_lidar(bid: str) -> dict | None:
+        lr = lidar_map.get(bid)
+        if not lr:
+            return None
+        return {
+            "dtm_m": lr.get("dtm_median_m"),
+            "dsm_m": lr.get("dsm_median_m"),
+            "height_m": lr.get("height_m"),
+            "iqr_m": lr.get("dsm_iqr_m"),
+            "quality": lr.get("quality"),
+            "roof": lr.get("roof_hint"),
+        }
+
     cubo_to_dept: dict[str, dict] = {}
     for dept in directory.get("departments", []):
         for code in dept.get("cubi", []):
@@ -128,7 +145,7 @@ def build_campus_map_json() -> dict:
         tags = tags_by_id.get(b["id"], {})
         label = _short_label(b)
         dept_info = cubo_to_dept.get(label.strip().upper())
-        buildings_out.append({
+        rec = {
             "id": b["id"],
             "name": label,
             "category": b.get("category", "context"),
@@ -141,13 +158,18 @@ def build_campus_map_json() -> dict:
             "footprint_m": fp,
             "ground_m": b["ground_avg"],
             "height_m": round(float(b.get("height", 0)), 1),
+            "height_source": b.get("height_source", "estimated"),
             "levels": round(float(b.get("levels", 2)), 1),
             "osm_levels": tags.get("building:levels"),
             "osm_height": tags.get("height"),
             "radius_m": round(float(radius_m), 1),
             "area_m2": round(float(b.get("area_m2", 0.0)), 1),
             "ring": ring,
-        })
+        }
+        lidar_info = _compact_lidar(b["id"])
+        if lidar_info is not None:
+            rec["lidar"] = lidar_info
+        buildings_out.append(rec)
 
     # Include any valid non-bridge OSM building way missing from buildings.json (e.g. Residenze Rocchi, Anfiteatro, Consorzio Autolinee)
     if raw_osm:
@@ -184,7 +206,7 @@ def build_campus_map_json() -> dict:
             for lo, la in ring:
                 _track_bounds(lo, la)
             seen_bldg_ids.add(bid)
-            buildings_out.append({
+            rec = {
                 "id": bid,
                 "name": (tags.get("name") or tags.get("ref") or bid).strip(),
                 "category": "landmark" if "anfiteatro" in name_lc or "autolinee" in name_lc else "context",
@@ -193,6 +215,7 @@ def build_campus_map_json() -> dict:
                 "lon": round(clon, 6),
                 "ground_asl_m": None,
                 "levels": None,
+                "height_source": "osm" if tags.get("height") else "estimated",
                 "osm_levels": tags.get("building:levels"),
                 "osm_height": tags.get("height"),
                 "radius_m": round(max(math.hypot((lo-clon)*math.cos(math.radians(clat)), la-clat)
@@ -200,7 +223,11 @@ def build_campus_map_json() -> dict:
                 "area_m2": round(area,1),
                 "ring": ring,
                 "extra_osm": True,
-            })
+            }
+            lidar_info = _compact_lidar(bid)
+            if lidar_info is not None:
+                rec["lidar"] = lidar_info
+            buildings_out.append(rec)
 
     # ALL real OSM roads, service roads, footways, paths & steps (zero invented items!)
     roads_out: list[dict] = []
@@ -329,6 +356,11 @@ def build_campus_map_json() -> dict:
         "pois": pois_out,
         "conflicts": conflicts,
         "directory": directory.get("departments", []),
+        "lidar_meta": {
+            "source": lidar_raw.get("source", "MASE Geoportale Nazionale PST LiDAR"),
+            "license": lidar_raw.get("license", "CC BY 4.0"),
+            "totals": lidar_raw.get("totals"),
+        } if lidar_raw.get("totals") else None,
     }
 
 

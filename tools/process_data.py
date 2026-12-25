@@ -11,6 +11,7 @@ huge Cosenza-scale regions without touching Blender or Three.js.
 """
 from __future__ import annotations
 
+import base64
 import json
 import gzip
 import math
@@ -195,7 +196,52 @@ def main() -> int:
             lat, lon = proj.to_latlon(float(x), float(y))
             raw_z[j, i] = dem.sample(lat, lon)
 
-    smooth_z = gaussian_smooth_2d(raw_z, float(cfg["elevation"]["smooth_sigma"]))
+    # Overlay real MASE 1x1m bare-earth DTM (CC BY 4.0) if available
+    lidar_grid_path = ROOT / "data" / "ground_truth" / "lidar_dtm_grid.json.gz"
+    use_lidar_dtm = False
+    terrain_source = "aws_terrarium"
+    chm_arr = None
+    chm_meta = None
+    if lidar_grid_path.exists():
+        lg = json.loads(gzip.decompress(lidar_grid_path.read_bytes()).decode("utf-8"))
+        lg_orig = lg.get("origin") or {}
+        same_origin = (
+            abs(float(lg_orig.get("lat", 999.0)) - float(cfg["origin"]["lat"])) < 1e-5
+            and abs(float(lg_orig.get("lon", 999.0)) - float(cfg["origin"]["lon"])) < 1e-5
+        )
+        dtm_meta = lg.get("dtm") or {}
+        same_grid = (
+            same_origin
+            and dtm_meta.get("nx") == len(xs)
+            and dtm_meta.get("ny") == len(ys)
+            and abs(float(dtm_meta.get("x_min", 1e9)) - gx0) < 0.05
+            and abs(float(dtm_meta.get("y_min", 1e9)) - gy0) < 0.05
+            and abs(float(dtm_meta.get("step_m", 0.0)) - step) < 0.01
+        )
+        if same_grid:
+            vals_cm = dtm_meta.get("values_cm") or []
+            covered_cells = 0
+            for j in range(len(ys)):
+                row_cm = vals_cm[j]
+                for i in range(len(xs)):
+                    v_cm = row_cm[i]
+                    if v_cm is not None:
+                        raw_z[j, i] = float(v_cm) / 100.0
+                        covered_cells += 1
+            total_cells = len(xs) * len(ys)
+            if total_cells > 0 and (covered_cells / total_cells) >= 0.80:
+                use_lidar_dtm = True
+                terrain_source = "lidar_mase_dtm_1m"
+                print(f"[process] Using MASE 1x1m bare-earth DTM ({covered_cells}/{total_cells} cells, {100.0 * covered_cells / total_cells:.1f}%)")
+        if same_origin and lg.get("chm"):
+            chm_meta = lg["chm"]
+            chm_u8 = np.frombuffer(base64.b64decode(chm_meta["data_b64"]), dtype=np.uint8).reshape(
+                (int(chm_meta["ny"]), int(chm_meta["nx"]))
+            )
+            chm_arr = chm_u8.astype(np.float64) * float(chm_meta.get("scale_m", 0.25))
+
+    smooth_sigma = min(0.65, float(cfg["elevation"]["smooth_sigma"])) if use_lidar_dtm else float(cfg["elevation"]["smooth_sigma"])
+    smooth_z = gaussian_smooth_2d(raw_z, smooth_sigma)
     # Reference height at campus minimum (so terrain sits cleanly above Z=0 with good floating point precision)
     ref_z = float(cfg["elevation"].get("ref_elevation_m", np.percentile(smooth_z, 5)))
     rel_z = (smooth_z - ref_z) * float(cfg["elevation"]["vertical_exaggeration"])
@@ -284,23 +330,25 @@ def main() -> int:
         return t * t * (3.0 - 2.0 * t)
 
     # A. Carve AWS Terrarium's building-roof bulge along the central campus viaduct valley
-    for j, y in enumerate(ys):
-        for i, x in enumerate(xs):
-            dxy = np.array([float(x), float(y)]) - spine_start
-            s_val = float(np.dot(dxy, axis))
-            d_perp = abs(float(np.dot(dxy, right_vec)))
-            if d_perp < 105.0 and 35.0 < s_val < bridge_len - 35.0:
-                if d_perp <= 55.0:
-                    w_perp = 1.0
-                else:
-                    w_perp = math.cos(((d_perp - 55.0) / 50.0) * (math.pi * 0.5)) ** 2
-                if s_val < 110.0:
-                    w_s = _c2_smoothstep((s_val - 35.0) / 75.0)
-                elif s_val > bridge_len - 110.0:
-                    w_s = _c2_smoothstep((bridge_len - 35.0 - s_val) / 75.0)
-                else:
-                    w_s = 1.0
-                rel_z[j, i] -= carve_max * w_perp * w_s
+    # (Skip when using bare-earth MASE 1x1m LiDAR DTM, which has no roof bulge.)
+    if not use_lidar_dtm:
+        for j, y in enumerate(ys):
+            for i, x in enumerate(xs):
+                dxy = np.array([float(x), float(y)]) - spine_start
+                s_val = float(np.dot(dxy, axis))
+                d_perp = abs(float(np.dot(dxy, right_vec)))
+                if d_perp < 105.0 and 35.0 < s_val < bridge_len - 35.0:
+                    if d_perp <= 55.0:
+                        w_perp = 1.0
+                    else:
+                        w_perp = math.cos(((d_perp - 55.0) / 50.0) * (math.pi * 0.5)) ** 2
+                    if s_val < 110.0:
+                        w_s = _c2_smoothstep((s_val - 35.0) / 75.0)
+                    elif s_val > bridge_len - 110.0:
+                        w_s = _c2_smoothstep((bridge_len - 35.0 - s_val) / 75.0)
+                    else:
+                        w_s = 1.0
+                    rel_z[j, i] -= carve_max * w_perp * w_s
 
     def _sample_grid_z(x: float, y: float) -> float:
         fx = max(0.0, min(len(xs) - 1.001, (x - gx0) / step))
@@ -460,9 +508,13 @@ def main() -> int:
             levels = observed
         explicit_h = parse_float(tags.get("height"))
         lidar_rec = lidar_heights.get(bid) or {}
-        lidar_h = parse_float(lidar_rec.get("height_m")) if lidar_rec.get("quality") == "high" else None
+        lidar_q = lidar_rec.get("quality")
+        lidar_h = parse_float(lidar_rec.get("height_m")) if lidar_q in ("high", "stepped") else None
+        lidar_dsm = parse_float(lidar_rec.get("dsm_median_m")) if lidar_q in ("high", "stepped") else None
+        lidar_src = "lidar_mase" if lidar_q == "high" else "lidar_mase_stepped"
         if lidar_h is not None and not (2.5 <= lidar_h <= 45.0):
             lidar_h = None
+            lidar_dsm = None
         floor_h = float(cfg["campus"]["default_floor_height_m"])
 
         landmark_kind = is_landmark_candidate(tags, poly)
@@ -488,7 +540,7 @@ def main() -> int:
                 height_source = "osm"
             elif not levels_verified and lidar_h is not None:
                 height = lidar_h
-                height_source = "lidar_mase"
+                height_source = lidar_src
             else:
                 height = levels * 4.2
                 height_source = "survey" if levels_verified else "estimated"
@@ -501,7 +553,7 @@ def main() -> int:
                 height_source = "osm"
             elif not levels_verified and lidar_h is not None:
                 height = lidar_h
-                height_source = "lidar_mase"
+                height_source = lidar_src
             else:
                 height = max(4.5, levels * floor_h)
                 height_source = "survey" if levels_verified else "estimated"
@@ -521,6 +573,16 @@ def main() -> int:
 
         base_z = ground_min
         top_z = ground_max + height
+        if (
+            category in ("landmark", "context")
+            and height_source in ("lidar_mase", "lidar_mase_stepped")
+            and use_lidar_dtm
+            and lidar_dsm is not None
+            and lidar_dsm > 100.0
+        ):
+            top_z = max(ground_min + 3.0, ground_max + 2.5, lidar_dsm - ref_z)
+            if parse_float(tags.get("building:levels")) is None and not levels_verified:
+                levels = max(1.0, round((top_z - ground_avg) / floor_h))
         cubo_role = ""
         bridge_z_here = round(sample_deck_z(cx, cy), 2)
 
@@ -528,19 +590,43 @@ def main() -> int:
             base_z = ground_min - 1.5
             tower_above_deck = float(gt_spec.get("cubo_tower_above_deck", 11.2))
             annex_h = float(gt_spec.get("cubo_annex_AD_height", 8.4))
-            area_m2 = float(poly.area)
             if ref_letter in ("A", "D") or dist_bridge > 22.0:
                 cubo_role = "annex"
-                levels = 2.0
-                top_z = ground_avg + annex_h
+                if not explicit_h and not levels_verified and lidar_q == "high" and lidar_h is not None and 4.5 <= lidar_h <= 18.0:
+                    top_z = max(ground_max + 4.5, ground_avg + lidar_h)
+                    height_source = "lidar_mase"
+                    levels = max(2.0, round((top_z - ground_avg) / 3.6))
+                else:
+                    levels = 2.0
+                    top_z = ground_avg + annex_h
             elif ref_letter in ("B", "C") and dist_bridge <= 15.0 and np.ptp(np.array(ext_coords) @ axis) < 20.5:
                 cubo_role = "bridge_wing"
                 levels = 3.0
-                top_z = bridge_z_here + tower_above_deck
+                if not explicit_h and not levels_verified and lidar_q == "high" and lidar_dsm is not None and lidar_dsm > 150.0:
+                    lidar_top = lidar_dsm - ref_z - 0.55
+                    top_z = max(bridge_z_here + 6.5, min(bridge_z_here + 18.0, lidar_top))
+                    height_source = "lidar_mase"
+                else:
+                    top_z = bridge_z_here + tower_above_deck
             else:
                 cubo_role = "tower"
-                levels = 4.0
-                top_z = max(bridge_z_here + tower_above_deck, ground_avg + 16.0)
+                if not explicit_h and not levels_verified and lidar_q in ("high", "stepped") and lidar_dsm is not None and lidar_dsm > 150.0 and lidar_h is not None and lidar_h >= 5.0:
+                    lidar_top = lidar_dsm - ref_z - 0.55
+                    top_z = max(bridge_z_here + 5.6, ground_avg + 6.0, min(bridge_z_here + 28.0, lidar_top))
+                    height_source = lidar_src
+                    levels = max(2.0, round((top_z - ground_avg) / 3.8))
+                else:
+                    levels = 4.0
+                    top_z = max(bridge_z_here + tower_above_deck, ground_avg + 16.0)
+
+        osm_roof = tags.get("roof:shape")
+        roof_hint = lidar_rec.get("roof_hint")
+        roof_shape = osm_roof or (
+            "flat" if roof_hint == "flat"
+            else "pitched" if roof_hint == "pitched"
+            else "flat" if category in ("cubo", "landmark")
+            else "hipped"
+        )
 
         # Ensure CCW winding for clean outward normals
         if poly.exterior.is_ccw is False:
@@ -569,7 +655,7 @@ def main() -> int:
             "dist_to_bridge": round(dist_bridge, 2),
             "area_m2": round(float(poly.area), 1),
             "footprint": [[round(float(px), 2), round(float(py), 2)] for px, py in ext_coords],
-            "roof_shape": tags.get("roof:shape", "flat"),
+            "roof_shape": roof_shape,
             "colour": tags.get("building:colour", ""),
             "south_blind_wall": south_blind_wall,
         })
@@ -788,6 +874,32 @@ def main() -> int:
                               "kind":str(rng.choice(["pine","oak","oak"]))})
             print(f"[process] Added {len(trees)-initial} WorldCover canopy instances")
 
+    # Scale trees using real MASE LiDAR 5m Canopy Height Model (DSM First - DTM) when available
+    lidar_scaled_trees = 0
+    if chm_arr is not None and chm_meta is not None:
+        chm_x0 = float(chm_meta["x_min"])
+        chm_y0 = float(chm_meta["y_min"])
+        chm_step = float(chm_meta["step_m"])
+        chm_nx = int(chm_meta["nx"])
+        chm_ny = int(chm_meta["ny"])
+        nominal_h = {"oak": 8.0, "pine": 11.0, "cypress": 11.5}
+
+        def _sample_chm(tx: float, ty: float) -> float | None:
+            ci = int(round((tx - chm_x0) / chm_step))
+            cj = int(round((ty - chm_y0) / chm_step))
+            if 0 <= ci < chm_nx and 0 <= cj < chm_ny:
+                return float(chm_arr[cj, ci])
+            return None
+
+        for t in trees:
+            h = _sample_chm(float(t["x"]), float(t["y"]))
+            if h is not None and 2.5 <= h <= 28.0:
+                nom = nominal_h.get(t.get("kind", "oak"), 8.0)
+                t["scale"] = round(max(0.55, min(2.15, h / nom)), 2)
+                t["height_source"] = "lidar_mase"
+                lidar_scaled_trees += 1
+        print(f"[process] Scaled {lidar_scaled_trees}/{len(trees)} trees using MASE LiDAR canopy height model")
+
     # Write processed JSON files
     terrain_out = {
         "x_min": round(gx0, 2),
@@ -798,6 +910,7 @@ def main() -> int:
         "nx": len(xs),
         "ny": len(ys),
         "ref_elevation_m": round(ref_z, 2),
+        "terrain_source": terrain_source,
         "z_min": round(float(rel_z.min()), 2),
         "z_max": round(float(rel_z.max()), 2),
         "heights": [[round(float(v), 2) for v in row] for row in rel_z],
@@ -952,6 +1065,7 @@ def main() -> int:
     summary = {
         "origin": cfg["origin"],
         "ref_elevation_m": round(ref_z, 2),
+        "terrain_source": terrain_source,
         "terrain_size_m": [round(gx1 - gx0, 1), round(gy1 - gy0, 1)],
         "terrain_relief_m": round(float(rel_z.max() - rel_z.min()), 2),
         "bridge_length_m": round(bridge_len, 1),
@@ -960,6 +1074,7 @@ def main() -> int:
         "roads_total": len(roads),
         "areas_total": len(areas),
         "trees_total": len(trees),
+        "lidar_scaled_trees": lidar_scaled_trees,
         "benches_total": len(benches_out),
         "venues_total": len(venues_out),
     }

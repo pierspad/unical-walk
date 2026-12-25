@@ -1434,7 +1434,7 @@ renderer.domElement.addEventListener("dblclick", (e) => {
 // --- Position sharing & deep-link support ---
 const EARTH_R = 6378137.0;
 function worldToLatLon(x, z) {
-  const origin = manifest?.origin || { lat: 39.3622, lon: 16.2260 };
+  const origin = manifest?.origin_latlon || manifest?.origin || { lat: 39.3622, lon: 16.2260 };
   const cosL = Math.cos(THREE.MathUtils.degToRad(origin.lat));
   return {
     lat: origin.lat + THREE.MathUtils.radToDeg(-z / EARTH_R),
@@ -1442,7 +1442,7 @@ function worldToLatLon(x, z) {
   };
 }
 function latLonToWorld(lat, lon) {
-  const origin = manifest?.origin || { lat: 39.3622, lon: 16.2260 };
+  const origin = manifest?.origin_latlon || manifest?.origin || { lat: 39.3622, lon: 16.2260 };
   const cosL = Math.cos(THREE.MathUtils.degToRad(origin.lat));
   return {
     x: THREE.MathUtils.degToRad(lon - origin.lon) * EARTH_R * cosL,

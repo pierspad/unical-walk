@@ -140,19 +140,22 @@ def build_context_batch(buildings: list[dict], mats: dict, collection: bpy.types
                         _create_prism(bm, inner_band, wz0, wz1, 5, cap_top=False, cap_bot=False)
             eave_fp = _inset_polygon(fp, -0.25)
             _create_prism(bm, eave_fp, top_z - 0.35, top_z + 0.25, 8, cap_top=True, cap_bot=True)
-            cx = sum(p[0] for p in eave_fp) / len(eave_fp)
-            cy = sum(p[1] for p in eave_fp) / len(eave_fp)
-            roof_h = min(3.4, max(1.3, math.sqrt(float(b["area_m2"])) * 0.16))
-            ridge_fp = [(cx + (x - cx) * 0.35, cy + (y - cy) * 0.35) for x, y in eave_fp]
-            bot_v = [bm.verts.new((x, y, top_z + 0.25)) for x, y in eave_fp]
-            top_v = [bm.verts.new((x, y, top_z + 0.25 + roof_h)) for x, y in ridge_fp]
-            n = len(eave_fp)
-            for i in range(n):
-                j = (i + 1) % n
-                f = bm.faces.new((bot_v[i], bot_v[j], top_v[j], top_v[i]))
-                f.material_index = 6
-            ft = bm.faces.new(top_v)
-            ft.material_index = 6
+            if b.get("roof_shape") == "flat":
+                _create_prism(bm, _inset_polygon(fp, 0.45), top_z + 0.25, top_z + 0.48, 7, cap_top=True)
+            else:
+                cx = sum(p[0] for p in eave_fp) / len(eave_fp)
+                cy = sum(p[1] for p in eave_fp) / len(eave_fp)
+                roof_h = min(3.4, max(1.3, math.sqrt(float(b["area_m2"])) * 0.16))
+                ridge_fp = [(cx + (x - cx) * 0.35, cy + (y - cy) * 0.35) for x, y in eave_fp]
+                bot_v = [bm.verts.new((x, y, top_z + 0.25)) for x, y in eave_fp]
+                top_v = [bm.verts.new((x, y, top_z + 0.25 + roof_h)) for x, y in ridge_fp]
+                n = len(eave_fp)
+                for i in range(n):
+                    j = (i + 1) % n
+                    f = bm.faces.new((bot_v[i], bot_v[j], top_v[j], top_v[i]))
+                    f.material_index = 6
+                ft = bm.faces.new(top_v)
+                ft.material_index = 6
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("UniCal_Context_Mesh")

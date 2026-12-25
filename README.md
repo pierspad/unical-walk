@@ -42,4 +42,4 @@ Controlli: **`[1]`** Omino · **`[2]`** Auto · **`[3]`** Orbita libera · **`M`
 
 ## Credits
 
-Open data: **OpenStreetMap** (ODbL), **AWS / Mapzen Terrain Tiles** (Terrarium), [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221) (`CC BY 4.0`, Zanaga et al. 2022). App di acquisizione: [OrbisCam](https://github.com/terrawalk-labs/orbiscam). Ispirato a [lisboa-walk](https://github.com/ricardosilva1998/lisboa-walk).
+Open data: **OpenStreetMap** (ODbL), **AWS / Mapzen Terrain Tiles** (Terrarium), **MASE — Geoportale Nazionale / PST LiDAR 1×1 m** ([sim.mase.gov.it/pst](https://sim.mase.gov.it/pst/), `CC BY 4.0`), [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221) (`CC BY 4.0`, Zanaga et al. 2022). App di acquisizione: [OrbisCam](https://github.com/terrawalk-labs/orbiscam). Ispirato a [lisboa-walk](https://github.com/ricardosilva1998/lisboa-walk).

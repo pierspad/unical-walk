@@ -833,8 +833,28 @@ function openDrawer(b) {
     };
   }
   const info = [`${b.lat.toFixed(5)}, ${b.lon.toFixed(5)}`, `${Math.round(b.area_m2)} m²`];
-  if (b.extra_osm) info.push("Sagoma OSM senza volume standard");
-  else info.push(`Terreno ≈ ${b.ground_asl_m} m s.l.m.`, `Altezza modello ≈ ${b.height_m} m`);
+  if (b.extra_osm) {
+    info.push("Sagoma OSM senza volume standard");
+  } else {
+    info.push(`Terreno ≈ ${b.ground_asl_m} m s.l.m.`);
+    const hLabel = b.height_source === "lidar_mase"
+      ? `Altezza ${b.height_m} m (LiDAR 1m)`
+      : b.height_source === "lidar_mase_stepped"
+        ? `Altezza ${b.height_m} m (LiDAR 1m · multilivello)`
+        : b.height_source === "osm"
+          ? `Altezza ${b.height_m} m (OSM)`
+          : b.height_source === "survey"
+            ? `Altezza ${b.height_m} m (piani verificati)`
+            : `Altezza modello ≈ ${b.height_m} m`;
+    info.push(hLabel);
+  }
+  if (b.lidar) {
+    if (b.lidar.quality === "high" || b.lidar.quality === "stepped") {
+      info.push(`LiDAR MASE 1m: suolo ${b.lidar.dtm_m} m · tetto ${b.lidar.dsm_m} m (Δ ${b.lidar.height_m} m)`);
+    } else if (b.lidar.dtm_m != null) {
+      info.push(`LiDAR MASE 1m: suolo ${b.lidar.dtm_m} m (post-rilievo o tetto irregolare)`);
+    }
+  }
   if (b.osm_levels) info.push(`Piani OSM ${b.osm_levels}`);
   if (b.osm_height) info.push(`Altezza OSM ${b.osm_height}`);
   els.bCoords.textContent = info.join(" · ");
@@ -931,10 +951,20 @@ function buildingPayload(b) {
       ground_asl_m: b.ground_asl_m ?? null,
       ground_local_m: b.ground_m ?? null,
       height_m: b.height_m ?? null,
+      height_source: b.height_source || "estimated",
       top_asl_m: b.ground_asl_m != null && b.height_m != null ? Number((b.ground_asl_m + b.height_m).toFixed(1)) : null,
       levels_model: b.levels ?? null,
       osm_levels: b.osm_levels ?? null,
       osm_height: b.osm_height ?? null,
+      lidar_mase: b.lidar ? {
+        source: "MASE Geoportale Nazionale PST LiDAR 1x1m (CC BY 4.0)",
+        dtm_asl_m: b.lidar.dtm_m ?? null,
+        dsm_asl_m: b.lidar.dsm_m ?? null,
+        height_m: b.lidar.height_m ?? null,
+        dsm_iqr_m: b.lidar.iqr_m ?? null,
+        quality: b.lidar.quality ?? null,
+        roof_hint: b.lidar.roof ?? null,
+      } : null,
     },
     geometry: {
       area_m2: b.area_m2 ?? null,
