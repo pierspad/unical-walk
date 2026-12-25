@@ -20,6 +20,7 @@ import re
 from collections import Counter
 
 import numpy as np
+from terrain_mesh import sample
 from PIL import Image
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import polygonize, unary_union
@@ -189,12 +190,8 @@ def main() -> int:
 
     print(f"[process] Local metric bounds: X=[{gx0:.1f}, {gx1:.1f}] Y=[{gy0:.1f}, {gy1:.1f}] ({len(xs)}x{len(ys)} grid)")
 
-    dem = TerrariumDEM(RAW_DIR / "elevation_index.json")
-    raw_z = np.zeros((len(ys), len(xs)), dtype=np.float64)
-    for j, y in enumerate(ys):
-        for i, x in enumerate(xs):
-            lat, lon = proj.to_latlon(float(x), float(y))
-            raw_z[j, i] = dem.sample(lat, lon)
+    raw_z = np.full((len(ys), len(xs)), np.nan)
+    measured_centers = None
 
     # Overlay real MASE 1x1m bare-earth DTM (CC BY 4.0) if available
     lidar_grid_path = ROOT / "data" / "ground_truth" / "lidar_dtm_grid.json.gz"
@@ -219,19 +216,17 @@ def main() -> int:
             and abs(float(dtm_meta.get("step_m", 0.0)) - step) < 0.01
         )
         if same_grid:
-            vals_cm = dtm_meta.get("values_cm") or []
-            covered_cells = 0
-            for j in range(len(ys)):
-                row_cm = vals_cm[j]
-                for i in range(len(xs)):
-                    v_cm = row_cm[i]
-                    if v_cm is not None:
-                        raw_z[j, i] = float(v_cm) / 100.0
-                        covered_cells += 1
-            total_cells = len(xs) * len(ys)
-            if total_cells > 0 and (covered_cells / total_cells) >= 0.80:
+            measured = np.asarray(dtm_meta["values_cm"], dtype=float) / 100
+            if measured.shape != raw_z.shape:
+                raise ValueError("Invalid DTM grid dimensions")
+            covered_cells = np.isfinite(measured).sum()
+            total_cells = measured.size
+            if covered_cells / total_cells >= 0.80:
+                raw_z = measured
                 use_lidar_dtm = True
                 terrain_source = "lidar_mase_dtm_1m"
+                if "centers_cm" in dtm_meta:
+                    measured_centers = np.asarray(dtm_meta["centers_cm"], dtype=float) / 100
                 print(f"[process] Using MASE 1x1m bare-earth DTM ({covered_cells}/{total_cells} cells, {100.0 * covered_cells / total_cells:.1f}%)")
         if same_origin and lg.get("chm"):
             chm_meta = lg["chm"]
@@ -240,22 +235,18 @@ def main() -> int:
             )
             chm_arr = chm_u8.astype(np.float64) * float(chm_meta.get("scale_m", 0.25))
 
-    smooth_sigma = min(0.65, float(cfg["elevation"]["smooth_sigma"])) if use_lidar_dtm else float(cfg["elevation"]["smooth_sigma"])
+    if not np.isfinite(raw_z).all():
+        dem = TerrariumDEM(RAW_DIR / "elevation_index.json")
+        for j, i in np.argwhere(~np.isfinite(raw_z)):
+            raw_z[j, i] = dem.sample(*proj.to_latlon(float(xs[i]), float(ys[j])))
+        if use_lidar_dtm:
+            terrain_source += "_with_terrarium_fallback"
+
+    smooth_sigma = min(0.42, float(cfg["elevation"]["smooth_sigma"])) if use_lidar_dtm else float(cfg["elevation"]["smooth_sigma"])
     smooth_z = gaussian_smooth_2d(raw_z, smooth_sigma)
     # Reference height at campus minimum (so terrain sits cleanly above Z=0 with good floating point precision)
     ref_z = float(cfg["elevation"].get("ref_elevation_m", np.percentile(smooth_z, 5)))
     rel_z = (smooth_z - ref_z) * float(cfg["elevation"]["vertical_exaggeration"])
-
-    def sample_rel_z(x: float, y: float) -> float:
-        fx = (x - gx0) / step
-        fy = (y - gy0) / step
-        fx = max(0.0, min(len(xs) - 1.001, fx))
-        fy = max(0.0, min(len(ys) - 1.001, fy))
-        i0, j0 = int(fx), int(fy)
-        ax, ay = fx - i0, fy - j0
-        v00, v10 = rel_z[j0, i0], rel_z[j0, i0 + 1]
-        v01, v11 = rel_z[j0 + 1, i0], rel_z[j0 + 1, i0 + 1]
-        return float((v00 * (1 - ax) + v10 * ax) * (1 - ay) + (v01 * (1 - ax) + v11 * ax) * ay)
 
     # Load ground-truth metric archive if available
     gt_path = ROOT / "data" / "ground_truth" / "unical_measurements.json"
@@ -350,15 +341,6 @@ def main() -> int:
                         w_s = 1.0
                     rel_z[j, i] -= carve_max * w_perp * w_s
 
-    def _sample_grid_z(x: float, y: float) -> float:
-        fx = max(0.0, min(len(xs) - 1.001, (x - gx0) / step))
-        fy = max(0.0, min(len(ys) - 1.001, (y - gy0) / step))
-        i0, j0 = int(fx), int(fy)
-        ax, ay = fx - i0, fy - j0
-        v00, v10 = rel_z[j0, i0], rel_z[j0, i0 + 1]
-        v01, v11 = rel_z[j0 + 1, i0], rel_z[j0 + 1, i0 + 1]
-        return float((v00 * (1 - ax) + v10 * ax) * (1 - ay) + (v01 * (1 - ax) + v11 * ax) * ay)
-
     # Longitudinal stations measured from the southern end of the OSM spine.
     # Interpolate design grades between spot heights, not between DEM rooftops.
     # The upper deck enters at plaza level. Ground falls away on its sides.
@@ -368,13 +350,19 @@ def main() -> int:
     xx, yy = np.meshgrid(xs - spine_start[0], ys - spine_start[1])
     station = xx * axis[0] + yy * axis[1]
     across = xx * right_vec[0] + yy * right_vec[1]
+    engineered = np.zeros_like(rel_z, dtype=bool)
+
     def blend_pad(target, distance, margin):
         t = np.clip(distance / margin, 0, 1)
+        engineered[:] |= t < 1
         rel_z[:] += (target - ref_z - rel_z) * (1 - t*t*(3 - 2*t))
 
     # Keep service crossings below the lower deck. Blend to unmodified hillsides.
+    half_width = np.interp(station, [110, 180, bridge_len-250, bridge_len-150], [35, 12, 12, 35]) if use_lidar_dtm else 35
+    # Preserve the existing crossing approaches and Vermicelli underpass at the ends.
+    margin = np.interp(station, [110, 180, bridge_len-250, bridge_len-150], [48, 36, 36, 48]) if use_lidar_dtm else 48
     blend_pad(np.interp(station, stations, ground_asl),
-              np.maximum.reduce([abs(across)-35, -station-36, station-bridge_len]), 48)
+              np.maximum.reduce([abs(across)-half_width, -station-36, station-bridge_len]), margin)
     # The return path runs below the forecourt along the face of the ramp.
     blend_pad(218.72, np.maximum.reduce([5-across, across-26, -station-5, station-4]), 10)
     blend_pad(219.78, np.maximum.reduce([across+5, -across-26, -station-25, station+3]), 8)
@@ -387,12 +375,29 @@ def main() -> int:
     court = 211 + np.interp(across, [24, 60, 76, 110], [0, 2, 3.8, 3.8])
     blend_pad(court, np.maximum.reduce([-across-52, across-107, 720-station, station-856]), 38)
 
+    # Add a center only where the two original triangles miss the bare earth.
+    # No edge subdivisions, so neighbouring cells always share the same edge.
+    rel_z = rel_z.round(2)
+    centers = np.full((len(ys)-1, len(xs)-1), np.nan)
+    if measured_centers is not None:
+        design = engineered[:-1,:-1] | engineered[1:,:-1] | engineered[:-1,1:] | engineered[1:,1:]
+        actual = (measured_centers - ref_z) * float(cfg["elevation"]["vertical_exaggeration"])
+        error = abs(actual - (rel_z[:-1,:-1]+rel_z[1:,1:])/2)
+        candidates = np.flatnonzero(~design & np.isfinite(error) & (error > .45))
+        chosen = candidates[np.argsort(-error.flat[candidates], kind="stable")[:5000]]
+        centers.flat[chosen] = actual.flat[chosen].round(2)
+        print(f"[process] Refined {len(chosen)} terrain cells")
+    center_rows = np.where(np.isfinite(centers), centers, None).tolist()
+
+    def sample_rel_z(x, y):
+        return sample(rel_z, center_rows, (x-gx0)/step, (y-gy0)/step)
+
     # Sample calibrated terrain under the bridge spine
     samples_t = np.linspace(0.0, bridge_len, max(40, int(bridge_len // 15)))
     spine_terrain_z = []
     for s in samples_t:
         px, py = spine_start + axis * s
-        spine_terrain_z.append(_sample_grid_z(float(px), float(py)))
+        spine_terrain_z.append(sample_rel_z(float(px), float(py)))
 
     deck_z_arr = np.interp(samples_t, stations, deck_asl) - ref_z
 
@@ -797,7 +802,7 @@ def main() -> int:
     from campus_surfaces import build_surfaces, open_passages
     open_passages(buildings, roads)
     surfaces, paved = build_surfaces(roads, areas, buildings, spine_start, axis, right_vec,
-                                     gx0, gy0, step, rel_z)
+                                     gx0, gy0, step, rel_z, centers)
     (OUT_DIR / "surfaces.json").write_text(json.dumps(surfaces), encoding="utf-8")
 
     # 4. Extract OSM trees & scatter natural Mediterranean trees on green polygons
@@ -928,6 +933,7 @@ def main() -> int:
         "terrain_source": terrain_source,
         "z_min": round(float(rel_z.min()), 2),
         "z_max": round(float(rel_z.max()), 2),
+        "centers": center_rows,
         "heights": [[round(float(v), 2) for v in row] for row in rel_z],
     }
     # Extract exact OSM South Entrance & Pensiline features for dedicated builder

@@ -181,7 +181,7 @@ def _sample_grid_from_datasets(
         cols = np_mod.clip(np_mod.floor(np_mod.asarray(cols_f, dtype=np_mod.float64)).astype(np_mod.int64), 0, ds.width - 1)
         rows = np_mod.clip(np_mod.floor(np_mod.asarray(rows_f, dtype=np_mod.float64)).astype(np_mod.int64), 0, ds.height - 1)
 
-        band = ds.read(1).astype(np_mod.float64)
+        band = ds.read(1, masked=True).astype(np_mod.float64).filled(np_mod.nan)
         valid_band = np_mod.isfinite(band) & (band > -50.0) & (band < 3000.0)
         nodata = ds.nodata
         if nodata is not None and math.isfinite(float(nodata)):
@@ -287,6 +287,8 @@ def main() -> int:
     dtm_ds = [rasterio.open(p) for p in dtm_paths]
     dsm_ds = [rasterio.open(p) for p in dsm_paths]
     try:
+        if any(ds.crs is None for ds in (*dtm_ds, *dsm_ds)):
+            raise ValueError("Missing raster CRS. Supply georeferenced tiles.")
         out_bldgs: dict[str, dict] = {}
         high_quality = 0
         stepped_quality = 0
@@ -365,6 +367,10 @@ def main() -> int:
             ys = np.arange(gy0, gy1 + 0.01, step)
 
             dtm_grid = _sample_grid_from_datasets(dtm_ds, xs, ys, origin_lat, origin_lon, np, warp_transform, window_radius=1)
+            centers = _sample_grid_from_datasets(
+                dtm_ds, xs[:-1] + step/2, ys[:-1] + step/2,
+                origin_lat, origin_lon, np, warp_transform, window_radius=1,
+            )
             dtm_valid = np.isfinite(dtm_grid)
             dtm_cov_pct = round(100.0 * float(np.sum(dtm_valid)) / max(1, dtm_grid.size), 2)
             values_cm = [
@@ -399,6 +405,10 @@ def main() -> int:
                     "ny": len(ys),
                     "coverage_pct": dtm_cov_pct,
                     "values_cm": values_cm,
+                    "centers_cm": [
+                        [round(float(v)*100) if np.isfinite(v) else None for v in row]
+                        for row in centers
+                    ],
                 },
                 "chm": {
                     "x_min": round(gx0, 2),

@@ -19,6 +19,8 @@ from mathutils import Vector
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "blender"))
 
+sys.path.insert(0, str(ROOT / "tools"))
+from terrain_mesh import sample
 from kits.bridge import build_ponte_bucci
 from kits.context import build_context_batch, build_landmarks_batch
 from kits.cubo import build_cubi_batch
@@ -60,6 +62,11 @@ def build_terrain_mesh(terrain: dict, mats: dict, col: bpy.types.Collection) -> 
         for i in range(nx - 1):
             a, b = grid[j][i:i+2]
             d, c = grid[j+1][i:i+2]
+            if terrain.get("centers") and terrain["centers"][j][i] is not None:
+                mid = bm.verts.new((x0+(i+.5)*step, y0+(j+.5)*step, terrain["centers"][j][i]))
+                for start, end in ((a,b),(b,c),(c,d),(d,a)):
+                    bm.faces.new((start, end, mid)).smooth = True
+                continue
             bm.faces.new((a, b, c)).smooth = True
             bm.faces.new((a, c, d)).smooth = True
 
@@ -79,16 +86,7 @@ def sample_terrain_height(terrain: dict, x: float, y: float) -> float:
     x0 = float(terrain["x_min"])
     y0 = float(terrain["y_min"])
     step = float(terrain["step_m"])
-    nx = int(terrain["nx"])
-    ny = int(terrain["ny"])
-    heights = terrain["heights"]
-    fx = max(0.0, min(nx - 1.001, (x - x0) / step))
-    fy = max(0.0, min(ny - 1.001, (y - y0) / step))
-    i0, j0 = int(fx), int(fy)
-    ax, ay = fx - i0, fy - j0
-    v00, v10 = heights[j0][i0], heights[j0][i0 + 1]
-    v01, v11 = heights[j0 + 1][i0], heights[j0 + 1][i0 + 1]
-    return float((v00 * (1 - ax) + v10 * ax) * (1 - ay) + (v01 * (1 - ax) + v11 * ax) * ay)
+    return sample(terrain["heights"], terrain.get("centers"), (x-x0)/step, (y-y0)/step)
 
 
 def build_roads_and_areas(surfaces, mats, col):

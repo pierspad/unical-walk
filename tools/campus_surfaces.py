@@ -6,13 +6,22 @@ import shapely as geo
 from shapely.geometry import LineString, Polygon
 
 
-def drape(shape, x0, y0, step, heights, lift):
+def terrain_cells(x0, y0, step, heights, centers):
     """Split at grid edges AND diagonals. No centroid fans across holes or alleys."""
     rows, cols = heights.shape
     j, i = np.indices((rows-1, cols-1))
     xy = np.stack((x0+i*step, y0+j*step), axis=-1).reshape(-1, 1, 2)
     offsets = np.array([[[0,0],[1,0],[1,1]], [[0,0],[1,1],[0,1]]])
-    cells = geo.polygons(xy[:, None] + offsets * step).ravel()
+    refined = np.isfinite(centers).ravel()
+    fan = np.array([[[0,0],[1,0],[.5,.5]], [[1,0],[1,1],[.5,.5]],
+                    [[1,1],[0,1],[.5,.5]], [[0,1],[0,0],[.5,.5]]])
+    cells = np.concatenate([geo.polygons(xy[~refined, None] + offsets * step).ravel(),
+                            geo.polygons(xy[refined, None] + fan * step).ravel()])
+    return cells
+
+
+def drape(shape, x0, y0, step, heights, lift, cells, centers):
+    rows, cols = heights.shape
     geo.prepare(shape)
     cells = cells[geo.intersects(shape, cells)]
     cuts = geo.intersection(cells, shape)
@@ -25,10 +34,13 @@ def drape(shape, x0, y0, step, heights, lift):
     a, b = u-i, v-j
     z = ((1-np.maximum(a,b))*heights[j,i] + np.minimum(a,b)*heights[j+1,i+1]
          + np.maximum(a-b,0)*heights[j,i+1] + np.maximum(b-a,0)*heights[j+1,i])
+    delta = 2*centers[j,i] - heights[j,i] - heights[j+1,i+1]
+    z += np.nan_to_num(delta) * np.minimum.reduce([a,b,1-a,1-b])
     return np.column_stack((points, z+lift)).round(4).reshape(-1,3,3).tolist()
 
 
-def build_surfaces(roads, areas, buildings, origin, axis, right, x0, y0, step, heights):
+def build_surfaces(roads, areas, buildings, origin, axis, right, x0, y0, step, heights, centers):
+    cells = terrain_cells(x0, y0, step, heights, centers)
     def xy(u, s):
         return origin + right*u + axis*s
 
@@ -101,7 +113,7 @@ def build_surfaces(roads, areas, buildings, origin, axis, right, x0, y0, step, h
         visible = geo.difference(shape, occupied, grid_size=.01)
         if kind == "parking":
             visible_parking = visible
-        output[kind] = drape(visible, x0, y0, step, heights, lift)
+        output[kind] = drape(visible, x0, y0, step, heights, lift, cells, centers)
         if kind != "green":
             occupied = geo.union(occupied, shape, grid_size=.01)
 
@@ -158,7 +170,7 @@ def build_surfaces(roads, areas, buildings, origin, axis, right, x0, y0, step, h
 
     if markings and visible_parking is not None:
         stalls = geo.union_all(markings).intersection(visible_parking.buffer(-0.45))
-        output["lines"] = drape(stalls, x0, y0, step, heights, .090) if not stalls.is_empty else []
+        output["lines"] = drape(stalls, x0, y0, step, heights, .090, cells, centers) if not stalls.is_empty else []
     else:
         output["lines"] = []
     guard = occupied.buffer(1)

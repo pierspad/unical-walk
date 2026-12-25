@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import json
+import math
 import shutil
 import subprocess
 from collections import Counter
@@ -264,40 +265,39 @@ def inspect_csv_timestamps(path: Path) -> dict:
             reader = csv.reader(f)
             header = next(reader, [])
             rows = 0
-            first_ts = None
-            last_ts = None
-            ts_idx = next(
-                (i for i, h in enumerate(header) if any(k in h.lower() for k in ("time", "ts", "stamp", "epoch"))),
-                None,
-            )
+            timestamps = []
+            ts_idx = next((i for i, h in enumerate(header)
+                           if any(k in h.lower() for k in ("time", "ts", "stamp", "epoch"))), None)
+            unit = header[ts_idx].lower().strip() if ts_idx is not None else ""
             for row in reader:
                 rows += 1
                 if ts_idx is not None and ts_idx < len(row):
                     try:
-                        val = float(row[ts_idx])
-                        if first_ts is None:
-                            first_ts = val
-                        last_ts = val
-                    except ValueError:
+                        value = int(row[ts_idx]) if unit.endswith("_ns") else float(row[ts_idx])
+                        if math.isfinite(value):
+                            timestamps.append(value)
+                    except (ValueError, OverflowError):
                         pass
-        rate_hz = None
-        span_s = None
-        if first_ts is not None and last_ts is not None and rows > 1 and last_ts > first_ts:
-            diff = last_ts - first_ts
-            # Detect nanoseconds / milliseconds / seconds heuristically
-            if first_ts > 1e15:
-                span_s = diff / 1e9
-            elif first_ts > 1e12:
-                span_s = diff / 1e3
-            else:
-                span_s = diff
-            if span_s > 0.01:
-                rate_hz = round((rows - 1) / span_s, 1)
-                span_s = round(span_s, 2)
+        rate_hz = span_s = max_gap_ms = None
+        non_increasing = 0
+        if len(timestamps) >= 2:
+            first = timestamps[0]
+            scale = next((v for suffix, v in (("_ns",1e9), ("_us",1e6), ("_ms",1e3), ("_s",1))
+                          if unit.endswith(suffix)), 1e9 if first > 1e15 else 1e3 if first > 1e12 else 1)
+            gaps = np.diff(timestamps) / scale
+            non_increasing = int(np.sum(gaps <= 0))
+            max_gap_ms = round(float(np.max(gaps))*1000, 3)
+            span = (timestamps[-1] - first) / scale
+            if span > 0:
+                rate_hz = round((len(timestamps) - 1) / span, 2)
+                span_s = round(span, 4)
         return {
             "file": path.name,
             "columns": header[:10],
             "rows": rows,
+            "invalid_timestamps": rows - len(timestamps),
+            "non_increasing": non_increasing,
+            "max_gap_ms": max_gap_ms,
             "estimated_span_s": span_s,
             "estimated_rate_hz": rate_hz,
         }
@@ -311,15 +311,27 @@ def audit_android_captures() -> dict:
         return {"present": False, "sessions": [], "hint": "Copia qui le acquisizioni Android in data/captures/<nome_sessione>/ (gitignored)."}
 
     sessions = []
-    for d in sorted(cap_dir.iterdir()):
-        if not d.is_dir():
-            continue
+    dirs = [d for d in cap_dir.iterdir() if d.is_dir() and not d.name.startswith(".")
+            and d.name not in {"orbiscam_calib", "orbiscam_sessions"}]
+    legacy = cap_dir / "orbiscam_sessions"
+    if legacy.is_dir():
+        dirs.extend(d for d in legacy.iterdir() if d.is_dir() and not d.name.startswith("."))
+    for d in sorted(dirs):
+        try:
+            meta = json.loads((d/"session_meta.json").read_text())
+            if not isinstance(meta, dict):
+                meta = {}
+        except (OSError, ValueError):
+            meta = {}
         videos = [ffprobe_video(p) for p in sorted(d.rglob("*")) if p.is_file() and p.suffix.lower() in VIDEO_EXTS]
         gpx_files = [p.name for p in sorted(d.rglob("*.gpx"))]
         csv_logs = [inspect_csv_timestamps(p) for p in sorted(d.rglob("*.csv"))]
         images = sum(1 for p in d.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS)
         sessions.append({
             "name": d.name,
+            "camera_clock": meta.get("camera_clock", "unknown"),
+            "video_start_source": meta.get("video_start_source"),
+            "camera_results": meta.get("camera_result_count"),
             "videos": videos,
             "gpx_files": gpx_files,
             "csv_logs": csv_logs,
