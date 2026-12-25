@@ -1,3 +1,10 @@
+# [1.7.0](https://github.com/pierspad/unical-walk/compare/v1.6.0...v1.7.0) (2026-12-25)
+
+
+### Features
+
+* add modular photogrammetry pipeline (00-10), 21 ground-level checks, upgraded GUI, and hero README ([e730ca6](https://github.com/pierspad/unical-walk/commit/e730ca61abc77c93e54e5bd57aa7ef6f546da9c4))
+
 # [1.6.0](https://github.com/pierspad/unical-walk/compare/v1.5.0...v1.6.0) (2026-12-25)
 
 
