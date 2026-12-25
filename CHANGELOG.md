@@ -1,3 +1,11 @@
+# [1.10.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.9.0...v1.10.0) (2026-12-25)
+
+
+### Features
+
+* expand the campus and preserve OSM road tags, paths and terrain detail ([3416126](https://github.com/terrawalk-labs/unical-walk/commit/3416126b7c63d296e4b65bc1027e39c281fe128b))
+* reconstruct calibrated survey views, map ground surfaces and simplify viewer controls ([159863b](https://github.com/terrawalk-labs/unical-walk/commit/159863ba9da4d787394ce99961ed76060cbaf39f))
+
 # [1.9.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.8.0...v1.9.0) (2026-12-25)
 
 
