@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T22:21:53.278174+00:00",
+  "generated_at": "2026-12-25T22:30:45.947170+00:00",
   "mode": "static",
   "totals": {
     "buildings": 858,
@@ -21,6 +21,13 @@
       "lines_count": 0,
       "status": "empty"
     },
+    "w1279361640": {
+      "views_photo": [],
+      "views_traced": [],
+      "views_checked": [],
+      "lines_count": 0,
+      "status": "empty"
+    },
     "w1279361641": {
       "views_photo": [],
       "views_traced": [],
@@ -31,7 +38,7 @@
   },
   "annotations": {
     "version": "1.0.0",
-    "updated_at": "2026-12-25T20:10:58.336841+00:00",
+    "updated_at": "2026-12-25T22:30:45.879083+00:00",
     "buildings": {
       "w1279347773": {
         "views": {},
@@ -48,6 +55,37 @@
               "cam_lon": 16.226057,
               "compass_angle": 340.9,
               "dist_m": 53.2
+            },
+            "lines": [],
+            "doors": []
+          },
+          "W": {
+            "source": "tab",
+            "pose": {
+              "lat": 39.363206,
+              "lon": 16.226459,
+              "alt_m": 217,
+              "dist_m": 60,
+              "heading_deg": 270,
+              "tilt_deg": 55
+            },
+            "lines": [],
+            "doors": []
+          }
+        },
+        "levels": null,
+        "notes": ""
+      },
+      "w1279361640": {
+        "views": {
+          "N": {
+            "pose": {
+              "lat": 39.363128,
+              "lon": 16.226121,
+              "alt_m": 223,
+              "dist_m": 87,
+              "heading_deg": 0,
+              "tilt_deg": 55
             },
             "lines": [],
             "doors": []

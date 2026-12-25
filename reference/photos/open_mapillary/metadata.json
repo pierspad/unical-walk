@@ -69,20 +69,6 @@
     "is_pano": false,
     "license": "CC BY-SA 4.0 (Mapillary)"
   },
-  "1491715014501976": {
-    "file": "mly_1491715014501976.jpg",
-    "geometry": {
-      "type": "Point",
-      "coordinates": [
-        16.226053981663,
-        39.362637407714
-      ]
-    },
-    "compass_angle": 344.49380064011,
-    "captured_at": 1431680324156,
-    "is_pano": false,
-    "license": "CC BY-SA 4.0 (Mapillary)"
-  },
   "1200225637319800": {
     "file": "mly_1200225637319800.jpg",
     "geometry": {

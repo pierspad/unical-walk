@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "updated_at": "2026-12-25T15:45:04.992243+00:00",
+  "updated_at": "2026-12-25T22:30:45.879083+00:00",
   "note": "Compact geometric annotations traced from photos & Google Earth by humans. Consumed by build pipeline at minimal token cost.",
   "shapes": [
     {
@@ -41,6 +41,55 @@
       "views": {},
       "levels": null,
       "height_m": null,
+      "notes": ""
+    },
+    "w1279361641": {
+      "views": {
+        "SW": {
+          "source": "mapillary_cc_by_sa",
+          "pose": {
+            "cam_lat": 39.362842,
+            "cam_lon": 16.226057,
+            "compass_angle": 340.9,
+            "dist_m": 53.2
+          },
+          "lines": [],
+          "doors": []
+        },
+        "W": {
+          "source": "tab",
+          "pose": {
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 217,
+            "dist_m": 60,
+            "heading_deg": 270,
+            "tilt_deg": 55
+          },
+          "lines": [],
+          "doors": []
+        }
+      },
+      "levels": null,
+      "notes": ""
+    },
+    "w1279361640": {
+      "views": {
+        "N": {
+          "pose": {
+            "lat": 39.363128,
+            "lon": 16.226121,
+            "alt_m": 223,
+            "dist_m": 87,
+            "heading_deg": 0,
+            "tilt_deg": 55
+          },
+          "photo": "",
+          "lines": [],
+          "doors": []
+        }
+      },
+      "levels": null,
       "notes": ""
     }
   }
