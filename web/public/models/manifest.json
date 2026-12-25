@@ -1,0 +1,186 @@
+{
+  "name": "unical-walk",
+  "version": "0.1.0",
+  "coordinate_system": "glTF 2.0 right-handed Y-up (metres, 1 unit = 1 m)",
+  "origin_latlon": {
+    "lat": 39.3622,
+    "lon": 16.226,
+    "note": "Local ENU metric origin centered on Ponte Pietro Bucci (+X East, +Y North in Blender Z-up; glTF export maps to +Y up)."
+  },
+  "ref_elevation_m": 193.99,
+  "bridge_length_m": 1355.39,
+  "sun": {
+    "elevation_deg": 38.0,
+    "azimuth_deg": 235.0,
+    "note": "Warm Calabrian late-afternoon sun from SW casting crisp architectural shadows across Ponte Bucci and Cubi."
+  },
+  "totals": {
+    "vertices": 152415,
+    "triangles": 235148,
+    "buildings": 327,
+    "cubi": 99,
+    "landmarks": 4,
+    "context": 224,
+    "trees": 650,
+    "web_glb_mb": 15.115
+  },
+  "zones": {
+    "terrain": {
+      "objects": [
+        "UniCal_Terrain"
+      ],
+      "vertices": 21350,
+      "triangles": 42108,
+      "collider": true,
+      "unity_glb": "exports/unity/unical_terrain.glb",
+      "size_mb": 1.284
+    },
+    "roads": {
+      "objects": [
+        "UniCal_GroundLayers"
+      ],
+      "vertices": 9611,
+      "triangles": 8592,
+      "collider": true,
+      "unity_glb": "exports/unity/unical_roads.glb",
+      "size_mb": 1.628
+    },
+    "bridge": {
+      "objects": [
+        "Ponte_Pietro_Bucci"
+      ],
+      "vertices": 19464,
+      "triangles": 28484,
+      "collider": true,
+      "unity_glb": "exports/unity/unical_bridge.glb",
+      "size_mb": 3.085
+    },
+    "cubi": {
+      "objects": [
+        "UniCal_Cubi"
+      ],
+      "vertices": 48990,
+      "triangles": 76722,
+      "collider": true,
+      "unity_glb": "exports/unity/unical_cubi.glb",
+      "size_mb": 5.541
+    },
+    "landmarks": {
+      "objects": [
+        "UniCal_Landmarks"
+      ],
+      "vertices": 1684,
+      "triangles": 2987,
+      "collider": true,
+      "unity_glb": "exports/unity/unical_landmarks.glb",
+      "size_mb": 0.855
+    },
+    "context": {
+      "objects": [
+        "UniCal_Context"
+      ],
+      "vertices": 25026,
+      "triangles": 32759,
+      "collider": true,
+      "unity_glb": "exports/unity/unical_context.glb",
+      "size_mb": 2.542
+    },
+    "vegetation": {
+      "objects": [
+        "UniCal_Trees"
+      ],
+      "vertices": 21810,
+      "triangles": 36456,
+      "collider": false,
+      "unity_glb": "exports/unity/unical_vegetation.glb",
+      "size_mb": 2.392
+    },
+    "props": {
+      "objects": [
+        "UniCal_Streetlights"
+      ],
+      "vertices": 4480,
+      "triangles": 7040,
+      "collider": false,
+      "unity_glb": "exports/unity/unical_props.glb",
+      "size_mb": 0.606
+    }
+  },
+  "presets": [
+    {
+      "id": "overview",
+      "label": "Vista Aerea",
+      "pos": [
+        433.04,
+        233.24,
+        397.94
+      ],
+      "target": [
+        3.38,
+        43.24,
+        -16.05
+      ],
+      "mode": "orbit"
+    },
+    {
+      "id": "bridge_south",
+      "label": "Ponte Bucci (Sud)",
+      "pos": [
+        72.38,
+        36.78,
+        589.19
+      ],
+      "target": [
+        43.06,
+        34.7,
+        331.96
+      ],
+      "mode": "walk"
+    },
+    {
+      "id": "bridge_mid",
+      "label": "Ponte Bucci (Centro)",
+      "pos": [
+        3.38,
+        40.09,
+        -16.05
+      ],
+      "target": [
+        -34.57,
+        36.06,
+        -348.94
+      ],
+      "mode": "walk"
+    },
+    {
+      "id": "bridge_north",
+      "label": "Ponte Bucci (Nord)",
+      "pos": [
+        -63.9,
+        36.87,
+        -606.17
+      ],
+      "target": [
+        -34.57,
+        36.06,
+        -348.94
+      ],
+      "mode": "walk"
+    },
+    {
+      "id": "cubi_side",
+      "label": "Cubi & Viadotto",
+      "pos": [
+        -149.8,
+        66.24,
+        97.03
+      ],
+      "target": [
+        3.38,
+        42.24,
+        -16.05
+      ],
+      "mode": "orbit"
+    }
+  ]
+}

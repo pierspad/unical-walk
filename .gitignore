@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Raw/generated heavy assets (reproducible via tools/build_all.py)
+data/raw/
+data/processed/
+exports/
+renders/
+*.blend
+*.blend1
+
+# Node / Web
+web/node_modules/
+web/dist/
+web/public/models/*.glb
+
+# OS / Editor
+.DS_Store
+*.log

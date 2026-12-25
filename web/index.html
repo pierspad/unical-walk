@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>UniCal Walk — 3D Campus Explorer</title>
+  </head>
+  <body>
+    <canvas id="scene-canvas"></canvas>
+
+    <div id="loading">
+      <div class="loading-card">
+        <div class="brand">UNICAL WALK</div>
+        <p id="loading-text">Caricamento campus 3D…</p>
+        <div class="progress-track"><div id="loading-bar"></div></div>
+      </div>
+    </div>
+
+    <aside id="hud">
+      <header class="hud-header">
+        <div>
+          <h1>UniCal Walk</h1>
+          <span class="subtitle">Ponte Pietro Bucci · Arcavacata</span>
+        </div>
+        <button id="toggle-hud" title="Comprimi pannello">−</button>
+      </header>
+
+      <div id="hud-body">
+        <section>
+          <div class="section-label">Modalità Camera</div>
+          <div class="btn-row">
+            <button id="mode-orbit" class="active">Orbita</button>
+            <button id="mode-walk">Esplora (WASD)</button>
+          </div>
+          <p id="mode-hint" class="hint">Trascina per ruotare · Rotella per zoom · Destro per pan</p>
+        </section>
+
+        <section>
+          <div class="section-label">Punti di Vista</div>
+          <div id="preset-list" class="preset-grid"></div>
+        </section>
+
+        <section>
+          <div class="section-label">Sole (Ora del Giorno): <strong id="sun-label">16:30</strong></div>
+          <input id="sun-slider" type="range" min="7" max="19.5" step="0.1" value="16.5" />
+        </section>
+
+        <section>
+          <div class="section-label">Livelli / Zone</div>
+          <div id="zone-list" class="zone-grid"></div>
+        </section>
+
+        <section class="stats" id="stats-box">
+          <span>Triangoli: <strong id="stat-tris">—</strong></span>
+          <span>FPS: <strong id="stat-fps">—</strong></span>
+        </section>
+      </div>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,93 @@
+{
+  "name": "unical-walk",
+  "version": "0.1.0",
+  "description": "Metric-accurate, modular 3D world of Universita della Calabria (Arcavacata, Rende) built from open data for Unity, VR, and Web.",
+  "origin": {
+    "lat": 39.3622,
+    "lon": 16.2260,
+    "note": "Local ENU metric origin centered on Ponte Pietro Bucci (+X East, +Y North in Blender Z-up; glTF export maps to +Y up)."
+  },
+  "bbox": {
+    "south": 39.3540,
+    "west": 16.2185,
+    "north": 39.3695,
+    "east": 16.2325
+  },
+  "elevation": {
+    "provider": "aws_terrarium",
+    "zoom": 15,
+    "grid_step_m": 10.0,
+    "vertical_exaggeration": 1.0,
+    "smooth_sigma": 0.9,
+    "note": "Public AWS Terrarium elevation tiles (z15 ~3.7m/px). Zeroed relative to reference elevation stored in terrain.json."
+  },
+  "campus": {
+    "bridge_width_m": 12.4,
+    "bridge_upper_deck_clearance_m": 6.0,
+    "bridge_lower_deck_height_m": 4.2,
+    "bridge_min_clearance_m": 5.5,
+    "default_floor_height_m": 3.6,
+    "cubo_default_levels": 4,
+    "foundation_depth_m": 8.0,
+    "max_trees": 650,
+    "max_streetlights": 160
+  },
+  "sun": {
+    "elevation_deg": 38.0,
+    "azimuth_deg": 235.0,
+    "note": "Warm Calabrian late-afternoon sun from SW casting crisp architectural shadows across Ponte Bucci and Cubi."
+  },
+  "zones": {
+    "terrain": {"chunk": true, "collider": true},
+    "bridge": {"chunk": true, "collider": true},
+    "cubi": {"chunk": true, "collider": true},
+    "landmarks": {"chunk": true, "collider": true},
+    "context": {"chunk": true, "collider": true},
+    "roads": {"chunk": true, "collider": true},
+    "vegetation": {"chunk": true, "collider": false},
+    "props": {"chunk": true, "collider": false}
+  },
+  "qa": {
+    "max_total_triangles": 1200000,
+    "max_web_glb_mb": 45.0,
+    "min_expected_buildings": 40,
+    "min_expected_roads": 40
+  },
+  "presets": [
+    {
+      "id": "overview",
+      "label": "Vista Aerea",
+      "pos": [380, 140, -520],
+      "target": [0, 35, 0],
+      "mode": "orbit"
+    },
+    {
+      "id": "bridge_south",
+      "label": "Ponte Bucci (Sud)",
+      "pos": [82, 22, -480],
+      "target": [35, 18, -160],
+      "mode": "walk"
+    },
+    {
+      "id": "bridge_mid",
+      "label": "Ponte Bucci (Centro)",
+      "pos": [-15, 22, -30],
+      "target": [-5, 18, 220],
+      "mode": "walk"
+    },
+    {
+      "id": "cubi_side",
+      "label": "Cubi (Vista Laterale)",
+      "pos": [-185, 58, -120],
+      "target": [-25, 20, -40],
+      "mode": "orbit"
+    },
+    {
+      "id": "bridge_north",
+      "label": "Ponte Bucci (Nord)",
+      "pos": [-75, 24, 520],
+      "target": [-35, 16, 180],
+      "mode": "walk"
+    }
+  ]
+}
