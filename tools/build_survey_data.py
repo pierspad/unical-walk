@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate lightweight static JSON for the UniCal Map & 8-Angle Building GUI.
 
-Exports 100% real OpenStreetMap features (zero invented items) into:
+Export mapped features and derived scene estimates into:
   - web/public/survey/survey_data.json  (annotations + per-building progress, NO private photos!)
   - web/public/survey/campus_map.json   (all buildings, roads, walkways, steps, areas, benches, venues, POIs)
 """
@@ -95,6 +95,9 @@ def build_campus_map_json() -> dict:
         if lo > max_lon:
             max_lon = lo
 
+    raw_osm = load_json(RAW_OSM_PATH, None)
+    tags_by_id = {e["type"][0]+str(e["id"]):e.get("tags", {}) for e in (raw_osm or {}).get("elements", [])
+                  if e["type"] in ("way", "relation")}
     raw_bldgs = load_json(BUILDINGS_PATH, [])
     for b in raw_bldgs:
         fp = b.get("footprint") or []
@@ -111,6 +114,7 @@ def build_campus_map_json() -> dict:
             _track_bounds(lo_r, la_r)
             ring.append([lo_r, la_r])
         seen_bldg_ids.add(b["id"])
+        tags = tags_by_id.get(b["id"], {})
         buildings_out.append({
             "id": b["id"],
             "name": _short_label(b),
@@ -123,13 +127,14 @@ def build_campus_map_json() -> dict:
             "ground_m": b["ground_avg"],
             "height_m": round(float(b.get("height", 0)), 1),
             "levels": round(float(b.get("levels", 2)), 1),
+            "osm_levels": tags.get("building:levels"),
+            "osm_height": tags.get("height"),
             "radius_m": round(float(radius_m), 1),
             "area_m2": round(float(b.get("area_m2", 0.0)), 1),
             "ring": ring,
         })
 
     # Include any valid non-bridge OSM building way missing from buildings.json (e.g. Residenze Rocchi, Anfiteatro, Consorzio Autolinee)
-    raw_osm = load_json(RAW_OSM_PATH, None)
     if raw_osm:
         osm_nodes = {
             int(e["id"]): (float(e["lon"]), float(e["lat"]))
@@ -157,7 +162,10 @@ def build_campus_map_json() -> dict:
                 continue
             clon = sum(p[0] for p in coords) / len(coords)
             clat = sum(p[1] for p in coords) / len(coords)
-            ring = [[round(p[0], 5), round(p[1], 5)] for p in coords]
+            ring = [[round(p[0], 6), round(p[1], 6)] for p in coords]
+            xy = [(math.radians(x-clon)*EARTH_R*math.cos(math.radians(clat)),
+                   math.radians(y-clat)*EARTH_R) for x,y in coords]
+            area = abs(sum(x*v-y*u for (x,y),(u,v) in zip(xy,xy[1:]+xy[:1])))/2
             for lo, la in ring:
                 _track_bounds(lo, la)
             seen_bldg_ids.add(bid)
@@ -168,11 +176,13 @@ def build_campus_map_json() -> dict:
                 "role": "",
                 "lat": round(clat, 6),
                 "lon": round(clon, 6),
-                "ground_asl_m": round(ref_elev + 20.0, 1),
-                "levels": 2.0,
+                "ground_asl_m": None,
+                "levels": None,
+                "osm_levels": tags.get("building:levels"),
+                "osm_height": tags.get("height"),
                 "radius_m": round(max(math.hypot((lo-clon)*math.cos(math.radians(clat)), la-clat)
                                      for lo, la in coords) * math.pi * EARTH_R / 180, 1),
-                "area_m2": 120.0,
+                "area_m2": round(area,1),
                 "ring": ring,
                 "extra_osm": True,
             })
@@ -291,7 +301,7 @@ def build_campus_map_json() -> dict:
             round(max_lon if max_lon > -900 else 16.2333, 6),
         ],
         "trees": [
-            [round(lo, 6), round(la, 6), t.get("source") == "osm"]
+            [round(lo, 6), round(la, 6), t.get("source") == "osm", t.get("source","scatter")]
             for t in load_json(ROOT / "data/processed/trees.json", [])
             for la, lo in [_to_latlon(t["x"], t["y"], lat0, lon0)]
         ],

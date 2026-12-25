@@ -36,6 +36,13 @@ jobs:
       - name: Install release tools
         run: npm install --no-save semantic-release @semantic-release/changelog @semantic-release/git
 
+      - name: Render README preview from the current campus
+        working-directory: web
+        run: |
+          npm ci
+          ./node_modules/.bin/playwright-core install --with-deps --only-shell chromium
+          npm run capture -- --hero
+
       - name: Run semantic-release
         id: semrel
         env:

@@ -10,7 +10,8 @@ const server = await createServer({
     name: "walk-test",
     transform(source, id) {
       if (id.endsWith("/src/main.js")) {
-        return source + "\nwindow.walkTest = { ominoState, updateOmino, groundHeightAt, deckAt, setDeckLevel, data: () => manifest };";
+        return source.replace("renderer.render(scene, camera);","").replace("renderMinimap3D();","")
+          .replace("await renderer.compileAsync(scene, camera);","") + "\nwindow.walkTest = { keys, look, ominoState, updateOmino, ceilingHeightAt, collision, groundHeightAt, deckAt, setDeckLevel, data: () => manifest };";
       }
     },
   }],
@@ -39,7 +40,7 @@ try {
   await page.click("#restore-hud");
   assert.equal(await page.isVisible("#hud-body"),true);
   const results = await page.evaluate(() => {
-    const {ominoState: actor, updateOmino, groundHeightAt, deckAt, setDeckLevel, data} = window.walkTest;
+    const {ominoState: actor, updateOmino, ceilingHeightAt, collision, groundHeightAt, deckAt, setDeckLevel, data} = window.walkTest;
     const manifest = data();
     const [x,,z] = manifest.bridge_spine_gltf.start;
     const [dx,,dz] = manifest.spawns.omino.heading;
@@ -73,12 +74,12 @@ try {
       for (const point of points) {
         const [tx,tz] = xy(...point);
         actor.targetWalk = {x:tx,z:tz};
-        for (let frame=0; frame<1200 && actor.targetWalk; frame++) {
+        for (let frame=0; frame<2400 && actor.targetWalk; frame++) {
           const prev = actor.pos.y;
           updateOmino(1/60);
           step = Math.max(step,Math.abs(actor.pos.y-prev));
         }
-        if (actor.targetWalk || !Number.isFinite(actor.pos.y)) throw Error(name+" blocked at "+point);
+        if (actor.targetWalk || !Number.isFinite(actor.pos.y)) throw Error(name+" blocked at "+point+" pos="+actor.pos.toArray()+" ceiling="+ceilingHeightAt(actor.pos.x,actor.pos.y,actor.pos.z));
       }
       if (name === "lobby3B" && actor.pos.y < 29.5) throw Error("Fell off the 3B catwalk");
       stats[name] = {step, height:actor.pos.y};
@@ -91,6 +92,40 @@ try {
         if (Math.abs(actor.pos.y-deck[other]) > .2) throw Error("deck switch failed");
       }
     }
+    // Approach the plaza below its floor and a covered-deck guardrail in
+    // small steps. A floor-only ray test would let the capsule pass through.
+    function cross(from, to, station, y) {
+      const [x0,z0] = xy(from,station);
+      const test = actor.pos.clone().set(x0,y,z0);
+      const sign = Math.sign(to-from);
+      for (let i=0;i<Math.abs(to-from)*20;i++) {
+        test.x -= dz*sign*.05;
+        test.z += dx*sign*.05;
+        collision.pushOut(test,.36);
+      }
+      return (test.x-x)*-dz+(test.z-z)*dx;
+    }
+    const edge = cross(17,10,-16,25.2);
+    const [ax,az] = xy(0,105);
+    const level = deckAt({x:ax,z:az}).lower;
+    const rail = cross(0,9,105,level+.06);
+    if (edge < 15 || rail > 7 || rail < 1) throw Error("Barrier penetration "+[edge,rail]);
+    const {keys,look} = window.walkTest;
+    const yaw = actor.targetCamYaw;
+    look(250,0,.0016);
+    if (Math.abs(actor.targetCamYaw-yaw+.4)>1e-6) throw Error("Lost mouse delta");
+    actor.pos.set(ax,level+.06,az);
+    actor.camYaw=actor.targetCamYaw=Math.atan2(-dx,-dz);
+    actor.vel.set(0,0,0);
+    keys.add("KeyW");
+    for (const [speed,min,max] of [["walk",1.3,1.66],["run",4.1,4.81]]) {
+      const start=actor.pos.clone();
+      for (let i=0;i<60;i++) updateOmino(1/60);
+      const distance=Math.hypot(actor.pos.x-start.x,actor.pos.z-start.z);
+      if (distance<min || distance>max) throw Error(speed+" distance "+distance);
+      keys.add("ShiftLeft");
+    }
+    keys.clear();
     return stats;
   });
   console.table(results);

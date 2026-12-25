@@ -31,6 +31,7 @@
     "cubo_default_levels": 4,
     "foundation_depth_m": 8.0,
     "max_trees": 2100,
+    "extra_canopy_trees": 850,
     "max_streetlights": 160
   },
   "sun": {

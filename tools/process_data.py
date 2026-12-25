@@ -12,6 +12,7 @@ huge Cosenza-scale regions without touching Blender or Three.js.
 from __future__ import annotations
 
 import json
+import gzip
 import math
 import pathlib
 import re
@@ -722,6 +723,35 @@ def main() -> int:
                 "kind": ["pine", "oak", "cypress", "oak"][int(rng.integers(0, 4))],
             })
 
+    # Sample additional vegetation in satellite tree-cover patches. These are
+    # representative canopy positions, never surveyed individual trunks.
+    cover_file = ROOT / "data/worldcover-2021.json.gz"
+    if cover_file.exists():
+        cover = json.loads(gzip.decompress(cover_file.read_bytes()))
+        if cover["bbox"] == bbox:
+            from shapely.strtree import STRtree
+            existing = STRtree([Point(t["x"], t["y"]) for t in trees])
+            excluded = unary_union([Polygon(a["polygon"]).buffer(2) for a in areas if a.get("sports")] +
+                                   [LineString([p[:2] for p in r["points"]]).buffer(r["width"]/2+3) for r in roads])
+            import shapely
+            shapely.prepare(excluded)
+            patches = cover["tree_cover_cells"]
+            initial = len(trees)
+            for k in rng.permutation(len(patches)):
+                if len(trees)-initial >= cfg["campus"].get("extra_canopy_trees",0):
+                    break
+                lon, lat = patches[k]
+                tx, ty = proj.to_xy(lat,lon)
+                p = Point(tx,ty)
+                if (excluded.contains(p) or bridge_guard.contains(p) or paved.contains(p)
+                        or bldg_guard is not None and bldg_guard.contains(p)
+                        or len(existing.query(p,predicate="dwithin",distance=8))):
+                    continue
+                trees.append({"source":"worldcover","x":round(tx,2),"y":round(ty,2),
+                              "z":round(sample_rel_z(tx,ty),2),"scale":round(float(rng.uniform(.85,1.4)),2),
+                              "kind":str(rng.choice(["pine","oak","oak"]))})
+            print(f"[process] Added {len(trees)-initial} WorldCover canopy instances")
+
     # Write processed JSON files
     terrain_out = {
         "x_min": round(gx0, 2),
@@ -782,7 +812,34 @@ def main() -> int:
         "unical_lawn": _extract_poly_feature(1279323527),
     }
 
+    # Position inferred piers clear of mapped paths. Keep the deck stations
+    # unchanged: moving a deck sample would also move the ramps and trusses.
+    routes = unary_union([LineString([pt[:2] for pt in r["points"]]).buffer(r["width"]/2)
+                          for r in roads if not r["bridge"] and r["layer"] <= 0])
+    if anfiteatro_poly:
+        # The OSM footprint encloses a path. Avoid speculative scenery on it.
+        def clear_of_routes(angle, radius, width):
+            a = math.radians(angle)
+            c = np.array(anfiteatro_poly["center"]) + right_vec * (abs(radius)*math.sin(a)) + axis * (radius*math.cos(a))
+            return routes.distance(LineString([c-right_vec*width/2, c+right_vec*width/2])) > .8
+        anfiteatro_poly["walls"] = [k for k in range(5) if clear_of_routes(-50+k*25, 9, 4.4)]
+        anfiteatro_poly["seats"] = [[k for k in range(-3,4) if clear_of_routes(k*18, -11.5-row*2.3, 3)] for row in range(6)]
+    pier_offsets = {}
+    for i in range(0, len(bridge_profile), 2):
+        row = bridge_profile[i]
+        if row["s"] < 74:
+            continue
+        center = np.array([row["x"], row["y"]])
+        def fits(shift):
+            return all(routes.distance(Point(center + shift*axis + side*right_vec*cfg["campus"]["bridge_width_m"]*.34)) > 1.25
+                       for side in (-1, 1))
+        choices = [0] + [sign*distance for distance in range(1,9) for sign in (1,-1)]
+        offset = next((shift for shift in choices if 0 <= row["s"]+shift <= bridge_profile[-1]["s"] and fits(shift)), None)
+        if offset != 0:
+            pier_offsets[str(i)] = offset
+
     bridge_out = {
+        "pier_offsets": pier_offsets,
         "name": "Ponte Pietro Bucci",
         "start": [round(float(spine_start[0]), 2), round(float(spine_start[1]), 2)],
         "end": [round(float(spine_end[0]), 2), round(float(spine_end[1]), 2)],

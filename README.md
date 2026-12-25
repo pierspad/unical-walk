@@ -62,6 +62,34 @@ Il conteggio dei piani viene usato alla ricostruzione per le altezze stimate deg
 
 Per preparare tutte le viste esegui `node tools/plan_views.mjs` oppure usa «Scarica inquadrature campus». Il file contiene otto pose per struttura, senza scaricare immagini. Per Earth consulta i [termini di utilizzo](https://www.google.com/help/terms_maps-earth/).
 
+## Viste ripetibili e controlli di copertura
+
+Il viewer usa metri. La camminata raggiunge 1,65 m/s, la corsa con Maiusc 4,8 m/s. Un clic nella scena blocca il mouse, Esc lo libera. La sensibilità si regola in «Visuale, luce e qualità».
+
+GitHub Actions renderizza il modello prima di ogni release. Il bot include il PNG aggiornato nel commit di versione se i pixel cambiano. Per riprodurre le viste in locale con Node 22 e Chromium, usa questi comandi dalla radice.
+
+```bash
+cd web
+npm ci
+./node_modules/.bin/playwright-core install chromium --only-shell
+npm run capture -- --hero
+npm run capture -- --building 30A
+npm run capture -- --lat 39.363206 --lon 16.226459 --distance 55 --tilt 30 --headings 0,90,180,270
+```
+
+Le viste per edificio o coordinate finiscono in `exports/views/`. Per conservare serie diverse scegli una cartella con `--out`. La distanza è in metri lungo la linea di vista. Il tilt parte dalla verticale, la direzione di sguardo parte da nord in senso orario. Il file `poses.json` registra posizione, punto osservato, campo visivo, dimensioni e matrici. Le immagini mostrano il **modello sintetico** e servono a verificarlo. Controlla eventuali occlusioni prima di confrontarle con foto esterne.
+
+Per aggiornare le fonti da una zona geografica si usano i seguenti strumenti dalla radice.
+
+```bash
+# Rasterio serve solo per scaricare una nuova copertura
+.venv/bin/python tools/worldcover.py --output data/worldcover-2021.json.gz
+.venv/bin/python tools/worldcover.py --bbox 16.224 39.360 16.228 39.365 --output exports/area.json
+.venv/bin/python tools/audit_footprints.py
+```
+
+Il primo comando estrae le celle di copertura arborea contigue nella zona configurata. La ricostruzione usa il file solo se i confini coincidono. Distingui sempre i singoli alberi mappati da OSM dalle posizioni campionate in aree boscate. Le specie e le posizioni campionate sono stime. L’ultimo comando confronta le sagome [Microsoft](https://github.com/microsoft/GlobalMLBuildingFootprints) in Italia con la mappa ed esporta le proposte in `exports/footprint_candidates.json`. Prima di aggiungerle verifica data, ingombro, duplicati e quota su fonti indipendenti. Un elenco vuoto può indicare copertura insufficiente.
+
 ## Flusso completo (dal telefono al 3D)
 
 1. **Stampa il kit A4 al 100%** → [`data/calibration/print_kit_a4/A4_unical_print_kit_ALL.pdf`](data/calibration/print_kit_a4/A4_unical_print_kit_ALL.pdf) (1 **ChArUco `10×7`** con marker `4x4_50` da `19 mm` + 8 AprilTag `tag36h11` da `160 mm`).
@@ -77,3 +105,6 @@ Per preparare tutte le viste esegui `node tools/plan_views.mjs` oppure usa «Sca
 ## Credits
 
 Open data: **OpenStreetMap contributors** (ODbL) e **AWS / Mapzen Terrain Tiles** (Terrarium). Ispirato a [lisboa-walk](https://github.com/ricardosilva1998/lisboa-walk). Realizzato con assistenza AI guidata da foto e misure reali.
+
+
+Copertura arborea derivata filtrando la classe 10 di [ESA WorldCover 2021 v200, Zanaga et al. (2022)](https://doi.org/10.5281/zenodo.7254221), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.

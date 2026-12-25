@@ -302,6 +302,13 @@ def build_ponte_bucci(
 
     for i in range(0, len(profile), 2):
         p = profile[i]
+        offset = bridge_data.get("pier_offsets", {}).get(str(i), 0)
+        if offset is None:
+            continue
+        if offset:
+            neighbour = profile[i+1 if offset > 0 else i-1]
+            t = offset/(neighbour["s"]-p["s"])
+            p = {k: v+t*(neighbour[k]-v) for k,v in p.items()}
         pier_top_z = p["deck_z"] - lower_drop - lower_thick
         ground_z = p["ground_z"]
         pier_bot_z = ground_z - 4.5
@@ -386,7 +393,7 @@ def build_ponte_bucci(
         stage_c = Vector((acx, acy, az + 0.35))
         _add_cyl(bm, Vector((acx, acy, az - 0.4)), 8.5, 8.5, 0.9, 20, 0)
         # Raw concrete back stage curved wall
-        for k in range(5):
+        for k in anfi.get("walls", range(5)):
             ang = math.radians(-50 + k * 25)
             wp = stage_c + right * (math.sin(ang) * 9.0) + axis * (math.cos(ang) * 9.0)
             _add_oriented_box(bm, wp + up * 2.1, axis, right, up, 4.4, 0.65, 4.2, 3)
@@ -394,7 +401,7 @@ def build_ponte_bucci(
         for row in range(6):
             rad = 11.5 + row * 2.3
             rz = az + 0.4 + row * 0.55
-            for k in range(-3, 4):
+            for k in anfi["seats"][row] if "seats" in anfi else range(-3, 4):
                 ang = math.radians(k * 18)
                 bp = Vector((acx, acy, rz)) + right * (math.sin(ang) * rad) - axis * (math.cos(ang) * rad)
                 _add_oriented_box(bm, bp, axis, right, up, 3.0, 0.65, 0.48, 8)

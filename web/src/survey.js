@@ -466,10 +466,10 @@ function drawMap() {
   }
 
   if (state.layers.trees) {
-    for (const [lo, la, mapped] of state.mapData.trees || []) {
+    for (const [lo, la, mapped, source] of state.mapData.trees || []) {
       const [x,y] = llToPx(lo, la, rw, rh);
       if (x < 0 || y < 0 || x > rw || y > rh) continue;
-      ctx.fillStyle = mapped ? "#62ce92" : "#25513f99";
+      ctx.fillStyle = mapped ? "#62ce92" : source==="worldcover" ? "#578454b3" : "#25513f99";
       ctx.beginPath();
       ctx.arc(x, y, Math.max(mapped ? 2 : 1, state.view.scale * 0.000022), 0, Math.PI*2);
       ctx.fill();
@@ -622,8 +622,14 @@ function openDrawer(b) {
   state.selectedId = b.id;
   const rec = ensureBuildingRecord(b.id);
   els.bName.textContent = b.name;
-  els.bCoords.textContent = `${b.lat.toFixed(5)}, ${b.lon.toFixed(5)} · ${b.ground_asl_m}m`;
-  els.bLevels.value = rec.levels ?? b.levels ?? "";
+  const info = [`${b.lat.toFixed(5)}, ${b.lon.toFixed(5)}`, `${Math.round(b.area_m2)} m²`];
+  if (b.extra_osm) info.push("Sagoma OSM senza volume standard");
+  else info.push(`Terreno ≈ ${b.ground_asl_m} m s.l.m.`, `Altezza modello ≈ ${b.height_m} m`);
+  if (b.osm_levels) info.push(`Piani OSM ${b.osm_levels}`);
+  if (b.osm_height) info.push(`Altezza OSM ${b.osm_height}`);
+  els.bCoords.textContent = info.join(" · ");
+  els.bLevels.value = rec.levels ?? "";
+  els.bLevels.placeholder = b.levels ? `${b.levels} nel modello · da verificare` : "Da rilevare";
   els.bNote.value = rec.notes || "";
 
   els.compassGrid.innerHTML = COMPASS.map((c) => {

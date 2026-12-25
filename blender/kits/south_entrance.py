@@ -199,7 +199,13 @@ def build_south_entrance(
         for a, b in zip(points, points[1:]):
             fwd = (b-a).normalized()
             across = Vector((fwd.y, -fwd.x, 0)).normalized()
-            _add_oriented_box(bm, (a+b)/2-up*.24, fwd, across, up, width, (b-a).length+.28, .48, 1)
+            _add_oriented_box(bm, (a+b)/2-up*.09, fwd, across, up, width, (b-a).length+.28, .18, 1)
+            # Continue the approach sides down into the sloped terrain.
+            corners = [p + across*side*width/2 for p in (a,b) for side in (-1,1)]
+            bottom = min(_sample_terrain(terrain,p.x,p.y) for p in corners) - .45
+            depth = max(.38, max(a.z,b.z)-bottom)
+            _add_oriented_box(bm, (a+b)/2-up*(.16+depth/2), fwd, across, up,
+                              width-.04, (b-a).length+.24, depth, 2)
     # Central green island with stone monument stele ("Ponte Pietro Bucci")
     island_info = se.get("island")
     if island_info:

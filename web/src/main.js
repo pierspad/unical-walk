@@ -1,3 +1,5 @@
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import {createWalkCollision} from "./walk-collision.js";
 import {reconstruction} from "./reconstruction.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import { loadingProgress, paint } from "./loading.js";
@@ -145,6 +147,7 @@ pmrem.dispose(); // Free temporary PMREM render targets immediately
 // Mouse look sensitivity (persisted to localStorage)
 let mouseSens = parseFloat(localStorage.getItem("unical_mouse_sens") || "1.0");
 if (!Number.isFinite(mouseSens)) mouseSens = 1.0;
+mouseSens = THREE.MathUtils.clamp(mouseSens,.2,3);
 if (sensSlider && sensLabel) {
   sensSlider.value = String(mouseSens);
   sensLabel.textContent = `${mouseSens.toFixed(1)}×`;
@@ -156,8 +159,8 @@ if (sensSlider && sensLabel) {
 }
 
 const BASE_FOV = 58;
-const SPRINT_FOV = 69;
-const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.18, 9000);
+const WALK_SPEED = 1.65, RUN_SPEED = 4.8;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.075, 9000);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 orbit.dampingFactor = 0.08;
@@ -833,7 +836,15 @@ function togglePointerLock() {
   if (document.pointerLockElement === renderer.domElement) {
     document.exitPointerLock?.();
   } else if (mode === "omino") {
-    renderer.domElement.requestPointerLock?.();
+    const element = renderer.domElement;
+    if (!element.requestPointerLock) return;
+    try {
+      const lock = element.requestPointerLock({unadjustedMovement:true});
+      lock?.catch(error=>{
+        if (error.name==="NotSupportedError") element.requestPointerLock()?.catch(()=>updateFpsPrompt());
+        else updateFpsPrompt();
+      });
+    } catch { updateFpsPrompt(); }
   }
 }
 function updateFpsPrompt() {
@@ -883,6 +894,7 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
 // Include the maximum car clearance on both sides of each cell boundary.
+const collision=createWalkCollision();
 const wallCells = new Map();
 const cell = value => Math.floor(value / 24);
 function indexWalls(walls) {
@@ -959,6 +971,10 @@ function moveWithSubsteps(pos, dx, dz, radius = 0.42) {
     pos.x += sx;
     pos.z += sz;
     resolveBuildingCollision(pos, radius);
+    if (radius===.42 && collision.pushOut(pos,.36)) {
+      resolveBuildingCollision(pos,radius);
+      collision.pushOut(pos,.36);
+    }
   }
 }
 
@@ -1100,7 +1116,20 @@ if (touchStickZone && touchStickKnob) {
 }
 
 // --- Mouse drag / Pointer-lock camera look + click-to-walk ---
-let dragging = false;
+let dragging = false, lookPointer=null;
+function releaseInput() {
+  dragging=false;
+  lookPointer=null;
+  keys.clear();
+  Object.assign(touchStick,{active:false,id:null,dx:0,dy:0,sprint:false});
+  if (touchStickKnob) touchStickKnob.style.transform="";
+  touchJumpQueued=false;
+  ominoState.targetWalk=null;
+  markerRing.visible=false;
+}
+window.addEventListener("blur",releaseInput);
+document.addEventListener("visibilitychange",()=>{ if (document.hidden) releaseInput(); });
+window.addEventListener("pointercancel",e=>{ if (e.pointerId===lookPointer) releaseInput(); });
 let dragMoved = 0;
 let lastX = 0;
 let lastY = 0;
@@ -1110,17 +1139,20 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   if (mode === "orbit" || e.button !== 0 || pointerLocked) return;
   // On desktop in Omino mode, clicking the 3D scene immediately locks the mouse for FPS look!
   // Pressing ESC releases the mouse to use the HUD menu; clicking back on the canvas resumes.
-  if (!isTouchOrMobile && mode === "omino") {
-    renderer.domElement.requestPointerLock?.();
+  if (e.pointerType==="mouse" && mode==="omino" && renderer.domElement.requestPointerLock) {
+    togglePointerLock();
     return;
   }
+  if (dragging) return;
+  lookPointer=e.pointerId;
+  renderer.domElement.setPointerCapture(e.pointerId);
   dragging = true;
   dragMoved = 0;
   lastX = e.clientX;
   lastY = e.clientY;
 });
 window.addEventListener("pointerup", (e) => {
-  if (!dragging) return;
+  if (!dragging || e.pointerId!==lookPointer) return;
   dragging = false;
   if (mode === "omino" && dragMoved < 6 && walkableMeshes.length && !isTouchOrMobile) {
     ptrNdc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
@@ -1134,29 +1166,25 @@ window.addEventListener("pointerup", (e) => {
     }
   }
 });
-window.addEventListener("pointermove", (e) => {
-  let dx = 0, dy = 0;
-  if (pointerLocked) {
-    dx = e.movementX || 0;
-    dy = e.movementY || 0;
-  } else if (dragging) {
-    dx = e.clientX - lastX;
-    dy = e.clientY - lastY;
-    dragMoved += Math.hypot(dx, dy);
-    lastX = e.clientX;
-    lastY = e.clientY;
-  } else {
-    return;
-  }
-  const sens = (pointerLocked ? 0.0022 : 0.0040) * mouseSens;
-  // Reject browser pointer-lock spike glitches
-  if (pointerLocked && (Math.abs(dx) > 160 || Math.abs(dy) > 160)) return;
-  if (mode === "omino") {
-    ominoState.targetCamYaw -= dx * sens;
-    ominoState.targetCamPitch = THREE.MathUtils.clamp(ominoState.targetCamPitch + dy * sens, -1.25, 1.25);
-  } else if (mode === "car") {
-    carState.targetCamYawOffset -= dx * sens;
-  }
+function look(dx,dy,scale) {
+  if (!Number.isFinite(dx+dy)) return;
+  const sens=mouseSens*scale;
+  if (mode==="omino") {
+    ominoState.targetCamYaw-=dx*sens;
+    ominoState.targetCamPitch=THREE.MathUtils.clamp(ominoState.targetCamPitch+dy*sens,-1.45,1.45);
+  } else if (mode==="car") carState.targetCamYawOffset-=dx*sens;
+}
+// Use exactly one relative input stream. A fast turn may exceed 160 pixels
+// between frames, especially on high-DPI mice and under GPU load.
+document.addEventListener("mousemove", e=>{
+  if (pointerLocked) look(e.movementX,e.movementY,.0016);
+});
+window.addEventListener("pointermove", e=>{
+  if (pointerLocked || !dragging || e.pointerId!==lookPointer) return;
+  const dx=e.clientX-lastX, dy=e.clientY-lastY;
+  lastX=e.clientX; lastY=e.clientY;
+  dragMoved+=Math.hypot(dx,dy);
+  look(dx,dy,e.pointerType==="touch"?.004:.0016);
 });
 renderer.domElement.addEventListener("wheel", (e) => {
   if (mode === "omino" && !fpv) {
@@ -1215,8 +1243,7 @@ function getMiniBounds() {
   };
 }
 
-function worldToMap(x, z) {
-  const b = getMiniBounds();
+function worldToMap(x, z, b = getMiniBounds()) {
   const u = (x - b.x_min) / (b.x_max - b.x_min);
   const v = (z - b.z_min) / (b.z_max - b.z_min);
   return [u * minimap.width, v * minimap.height];
@@ -1318,6 +1345,13 @@ window.addEventListener("pointerup", (e) => {
   }
 });
 
+// Cache the expensive overhead pass. Player, heading and labels stay live.
+const miniTarget = new THREE.WebGLRenderTarget(1,1);
+miniTarget.texture.colorSpace = THREE.SRGBColorSpace;
+const miniQuad = new FullScreenQuad(new THREE.MeshBasicMaterial({
+  map: miniTarget.texture, depthTest: false, depthWrite: false
+}));
+let miniLast = null;
 function renderMinimap3D() {
   const { rect } = syncMinimapResolution();
   if (rect.width < 10 || rect.height < 10) return;
@@ -1327,28 +1361,35 @@ function renderMinimap3D() {
   const cz = (b.z_min + b.z_max) * 0.5;
   const halfW = (b.x_max - b.x_min) * 0.5;
   const halfH = (b.z_max - b.z_min) * 0.5;
-  miniCam.left = -halfW;
-  miniCam.right = halfW;
-  miniCam.top = halfH;
-  miniCam.bottom = -halfH;
-  miniCam.position.set(cx, 520, cz);
-  miniCam.lookAt(cx, 0, cz);
-  miniCam.updateProjectionMatrix();
-
-  const vpX = rect.left;
+  const now = performance.now();
+  const resized = miniTarget.width !== minimap.width || miniTarget.height !== minimap.height;
+  if (!miniLast || resized || halfW !== miniLast.halfW || now-miniLast.time >= 1000 ||
+      (now-miniLast.time >= 125 && Math.hypot(cx-miniLast.cx,cz-miniLast.cz) >= halfW/minimap.width)) {
+    miniTarget.setSize(minimap.width, minimap.height);
+    miniCam.left = -halfW;
+    miniCam.right = halfW;
+    miniCam.top = halfH;
+    miniCam.bottom = -halfH;
+    miniCam.position.set(cx, 520, cz);
+    miniCam.lookAt(cx, 0, cz);
+    miniCam.updateProjectionMatrix();
+    const prevFog = scene.fog, prevGrass = grassMesh?.visible;
+    scene.fog = null;
+    if (grassMesh) grassMesh.visible = false;
+    renderer.setRenderTarget(miniTarget);
+    renderer.render(scene, miniCam);
+    renderer.setRenderTarget(null);
+    if (grassMesh) grassMesh.visible = prevGrass;
+    scene.fog = prevFog;
+    miniLast = {cx,cz,halfW,time:now};
+  }
   const vpY = window.innerHeight - rect.bottom;
-  const prevFog = scene.fog;
-  scene.fog = null;
-  const prevGrass = grassMesh?.visible;
-  if (grassMesh) grassMesh.visible = false;
   renderer.setScissorTest(true);
-  renderer.setViewport(vpX, vpY, rect.width, rect.height);
-  renderer.setScissor(vpX, vpY, rect.width, rect.height);
-  renderer.render(scene, miniCam);
+  renderer.setViewport(rect.left, vpY, rect.width, rect.height);
+  renderer.setScissor(rect.left, vpY, rect.width, rect.height);
+  miniQuad.render(renderer);
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-  if (grassMesh) grassMesh.visible = prevGrass;
-  scene.fog = prevFog;
 
   const w = minimap.width;
   const h = minimap.height;
@@ -1359,7 +1400,7 @@ function renderMinimap3D() {
     mmCtx.font = "500 9px Inter, system-ui, sans-serif";
     mmCtx.textBaseline = "middle";
     for (const v of manifest?.venues || []) {
-      const [px, py] = worldToMap(v.pos[0], v.pos[2]);
+      const [px, py] = worldToMap(v.pos[0], v.pos[2], b);
       if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
       mmCtx.strokeStyle = "rgba(238, 242, 246, 0.72)";
       mmCtx.lineWidth = 1.2;
@@ -1377,7 +1418,7 @@ function renderMinimap3D() {
 
   // Render Points of Interest (compact dots, expanded monochrome labeled pins)
   for (const poi of manifest?.pois || []) {
-    const [px, py] = worldToMap(poi.pos[0], poi.pos[2]);
+    const [px, py] = worldToMap(poi.pos[0], poi.pos[2], b);
     if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
     if (mmExpanded) {
       mmCtx.font = "600 10px Inter, system-ui, sans-serif";
@@ -1404,7 +1445,7 @@ function renderMinimap3D() {
   }
 
   if (mode === "omino" && ominoState.targetWalk) {
-    const [tx, ty] = worldToMap(ominoState.targetWalk.x, ominoState.targetWalk.z);
+    const [tx, ty] = worldToMap(ominoState.targetWalk.x, ominoState.targetWalk.z, b);
     mmCtx.strokeStyle = "#ffd166";
     mmCtx.lineWidth = 2;
     mmCtx.beginPath();
@@ -1414,7 +1455,7 @@ function renderMinimap3D() {
 
   const p = mode === "car" ? carState.pos : ominoState.pos;
   const yaw = mode === "car" ? carState.yaw : ominoState.camYaw + Math.PI;
-  const [px, py] = worldToMap(p.x, p.z);
+  const [px, py] = worldToMap(p.x, p.z, b);
   mmCtx.save();
   mmCtx.translate(px, py);
   mmCtx.rotate(-yaw + Math.PI);
@@ -1609,6 +1650,12 @@ async function init() {
       mesh.raycast = acceleratedRaycast;
     }
     root.updateMatrixWorld(true);
+    root.traverse(obj=>{
+      if (!obj.isMesh) return;
+      const name=obj.parent.name+" "+obj.name;
+      if (/Proto_Tree/.test(name)) return;
+      collision.add(obj,/Ponte_|SouthEntrance|Streetlights|Benches/.test(name));
+    });
     await progress.next();
     // Build spatial chunked THREE.LOD + InstancedMesh trees from prototypes + manifest.tree_instances
     if (manifest?.tree_instances?.length) {
@@ -1711,8 +1758,7 @@ const tmpLook = new THREE.Vector3();
 const tmpOffset = new THREE.Vector3();
 
 function updateOmino(dt) {
-  // Frame-rate-independent silky camera look damping
-  const lookSmooth = 1 - Math.exp(-28 * dt);
+  const lookSmooth = pointerLocked ? 1 : 1 - Math.exp(-45 * dt);
   ominoState.camYaw += (ominoState.targetCamYaw - ominoState.camYaw) * lookSmooth;
   ominoState.camPitch += (ominoState.targetCamPitch - ominoState.camPitch) * lookSmooth;
 
@@ -1732,7 +1778,7 @@ function updateOmino(dt) {
   }
 
   const sprint = keys.has("ShiftLeft") || keys.has("ShiftRight") || (touchStick.active && touchStick.sprint);
-  const maxSpeed = sprint ? 30.0 : 6.2; // SUPER-FAST 30 m/s (~108 km/h) sprint!
+  const maxSpeed = sprint ? RUN_SPEED : WALK_SPEED;
 
   let targetVx = 0, targetVz = 0;
   if (moveDir.lengthSq() > 0.001) {
@@ -1749,7 +1795,7 @@ function updateOmino(dt) {
     const dz = ominoState.targetWalk.z - ominoState.pos.z;
     const dist = Math.hypot(dx, dz);
     if (dist > 0.65) {
-      const ws = dist > 18 ? 16.0 : 7.0;
+      const ws = Math.min(RUN_SPEED,dist*3);
       targetVx = (dx / dist) * ws;
       targetVz = (dz / dist) * ws;
       ominoState.yaw = Math.atan2(targetVx, targetVz);
@@ -1762,7 +1808,7 @@ function updateOmino(dt) {
 
   // Smooth horizontal acceleration & damping (snappy on ground, gentler in air)
   const accelRate = ominoState.grounded ? 16.0 : 5.0;
-  const blend = Math.min(1, dt * accelRate);
+  const blend = 1-Math.exp(-dt*accelRate);
   ominoState.vel.x = THREE.MathUtils.lerp(ominoState.vel.x, targetVx, blend);
   ominoState.vel.z = THREE.MathUtils.lerp(ominoState.vel.z, targetVz, blend);
 
@@ -1783,23 +1829,27 @@ function updateOmino(dt) {
   }
 
   // Ground raycast STRICTLY below any ceiling so walking under Ponte Bucci NEVER snaps up!
-  // Also guard against snapping/teleporting up tall ledges, stair flanks, or parapets (> 0.50m step).
-  const MAX_STEP_UP = 0.50;
+  // Reject steps taller than a stair riser plus a small mesh tolerance.
+  const MAX_STEP_UP = 0.36;
   const maxProbe = ominoState.pos.y + 0.85;
   let probeY = ceilingY !== null ? Math.min(maxProbe, ceilingY - 0.12) : maxProbe;
   let gy = groundHeightAt(ominoState.pos.x, ominoState.pos.z, probeY);
 
-  if (ominoState.grounded && gy !== null && gy - prevY > MAX_STEP_UP) {
+  function blocked(floor,ceiling) {
+    if (ominoState.grounded && floor !== null && floor-prevY>MAX_STEP_UP) return true;
+    return ceiling!==null && ceiling-Math.max(prevY,floor??prevY)<1.82;
+  }
+  if (blocked(gy,ceilingY)) {
     // Reject steep vertical step (e.g. side of stairs / retaining wall) — try sliding along X or Z only.
     const tryX = ominoState.pos.x;
     const tryZ = ominoState.pos.z;
     const gyX = groundHeightAt(tryX, prevZ, prevY + 0.85);
     const gyZ = groundHeightAt(prevX, tryZ, prevY + 0.85);
-    if (gyX !== null && gyX - prevY <= MAX_STEP_UP) {
+    if (gyX !== null && !blocked(gyX,ceilingHeightAt(tryX,prevY,prevZ))) {
       ominoState.pos.set(tryX, prevY, prevZ);
       ominoState.vel.z = 0;
       gy = gyX;
-    } else if (gyZ !== null && gyZ - prevY <= MAX_STEP_UP) {
+    } else if (gyZ !== null && !blocked(gyZ,ceilingHeightAt(prevX,prevY,tryZ))) {
       ominoState.pos.set(prevX, prevY, tryZ);
       ominoState.vel.x = 0;
       gy = gyZ;
@@ -1810,6 +1860,8 @@ function updateOmino(dt) {
       gy = groundHeightAt(prevX, prevZ, prevY + 0.55);
     }
     resolveBuildingCollision(ominoState.pos, 0.42);
+    collision.pushOut(ominoState.pos,.36);
+    gy=groundHeightAt(ominoState.pos.x,ominoState.pos.z,prevY+.85);
     ceilingY = ceilingHeightAt(ominoState.pos.x, ominoState.pos.y, ominoState.pos.z, 6.0);
   }
 
@@ -1845,14 +1897,8 @@ function updateOmino(dt) {
   omino.position.copy(ominoState.pos);
   omino.rotation.y = ominoState.yaw;
 
-  // Dynamic FOV kick while super-sprinting
-  const horizSpeed = Math.hypot(ominoState.vel.x, ominoState.vel.z);
-  const sprintFactor = THREE.MathUtils.clamp((horizSpeed - 6.5) / 22.0, 0, 1);
-  const targetFov = BASE_FOV + sprintFactor * (SPRINT_FOV - BASE_FOV);
-  if (Math.abs(camera.fov - targetFov) > 0.05) {
-    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8.0));
-    camera.updateProjectionMatrix();
-  }
+  // Keep the lens fixed and animate from actual displacement at obstacles.
+  const horizSpeed = Math.hypot(ominoState.pos.x-prevX,ominoState.pos.z-prevZ)/Math.max(dt,.00001);
 
   // Articulated limb animation (natural stride, knee bend, sprint lean & tucked jump pose)
   const u = omino.userData;
@@ -1866,7 +1912,7 @@ function updateOmino(dt) {
     u.armR.shoulder.rotation.x = THREE.MathUtils.lerp(u.armR.shoulder.rotation.x, -0.55, Math.min(1, dt * 10));
   } else if (horizSpeed > 0.35) {
     u.walkPhase += dt * (sprint ? 16.5 : 9.5);
-    const amp = THREE.MathUtils.clamp(horizSpeed / 6.5, 0.3, 1.0) * (sprint ? 0.82 : 0.56);
+    const amp = THREE.MathUtils.clamp(horizSpeed / maxSpeed, 0.3, 1.0) * (sprint ? 0.82 : 0.56);
     const s = Math.sin(u.walkPhase);
     u.body.rotation.x = THREE.MathUtils.lerp(u.body.rotation.x, sprint ? 0.24 : 0.05, Math.min(1, dt * 10));
     u.legL.hip.rotation.x = s * amp;
@@ -1892,7 +1938,7 @@ function updateOmino(dt) {
 
   // Camera follow (FPV default with damped eye Y & subtle head bob; 3rd-person respects Ponte Coperto soffit)
   if (fpv) {
-    const bob = ominoState.grounded && horizSpeed > 0.5 ? Math.sin(ominoState.bobPhase) * (sprint ? 0.055 : 0.028) : 0;
+    const bob = ominoState.grounded && horizSpeed > 0.5 ? Math.sin(ominoState.bobPhase) * (sprint ? 0.018 : 0.009) : 0;
     const eyeSmooth = 1 - Math.exp(-18 * dt);
     ominoState.smoothEyeY += (ominoState.pos.y + 1.68 - ominoState.smoothEyeY) * eyeSmooth;
     tmpEye.set(ominoState.pos.x, ominoState.smoothEyeY + bob, ominoState.pos.z);
@@ -1913,7 +1959,8 @@ function updateOmino(dt) {
     );
     tmpEye.copy(tmpLook).add(tmpOffset);
     if (ceilingY !== null) tmpEye.y = Math.min(tmpEye.y, ceilingY - 0.35);
-    camera.position.lerp(tmpEye, Math.min(1, dt * 11));
+    camera.position.lerp(tmpEye, 1-Math.exp(-18*dt));
+    collision.constrainCamera(tmpLook,camera.position);
     camera.lookAt(tmpLook);
   }
   if (markerRing.visible) {
@@ -1984,11 +2031,15 @@ function updateCar(dt) {
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, clock.getDelta());
+  const elapsed=clock.getDelta();
+  const dt=Math.min(.12,elapsed);
   if (!ready) return;
   grassUniforms.uTime.value += dt;
 
-  if (mode === "omino") updateOmino(dt);
+  if (mode === "omino") {
+    const n=Math.max(1,Math.ceil(dt*60));
+    for (let i=0;i<n;i++) updateOmino(dt/n);
+  }
   else if (mode === "car") updateCar(dt);
   else orbit.update();
 
@@ -1996,7 +2047,7 @@ function animate() {
   renderMinimap3D();
 
   frameCount++;
-  fpsAcc += dt;
+  fpsAcc += elapsed;
   if (fpsAcc >= 0.5) {
     statFps.textContent = String(Math.round(frameCount / fpsAcc));
     frameCount = 0;
