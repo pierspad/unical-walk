@@ -1,3 +1,11 @@
+# [1.12.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.11.0...v1.12.0) (2026-12-25)
+
+
+### Features
+
+* FOV 120 default, realistic models, fluid orbit, photo triage, UniCal directory, LiDAR ingest & concise docs ([df27988](https://github.com/terrawalk-labs/unical-walk/commit/df27988907004ef189624b6be2b7d003a73765b7))
+* integrate 1m MASE PST LiDAR DTM, roof heights, canopy CHM & CC BY 4.0 credits ([76c0f5a](https://github.com/terrawalk-labs/unical-walk/commit/76c0f5a7cf929907d95c217690253f7415809f33))
+
 # [1.11.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.10.0...v1.11.0) (2026-12-25)
 
 
