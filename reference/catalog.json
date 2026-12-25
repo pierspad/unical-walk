@@ -1,0 +1,96 @@
+{
+  "01_aerial_overview": {
+    "status": "OK",
+    "count": 2,
+    "description": "Wide aerial views showing campus layout, hills, forests, parking",
+    "files": [
+      "aerial_campus_hills.jpg",
+      "aerial_cubi_parking_pines.jpg"
+    ]
+  },
+  "02_north_entrance_semicircle": {
+    "status": "OK",
+    "count": 2,
+    "description": "Curved terracotta podium, twin towers, sloped PV roof, bridge start",
+    "files": [
+      "north_semicircle_tall.jpg",
+      "north_semicircle_wide.jpg"
+    ]
+  },
+  "03_south_entrance_flags": {
+    "status": "OK",
+    "count": 2,
+    "description": "South plaza, flags lining bridge approach, solar Cubi roofs",
+    "files": [
+      "entrance_flags_straight.jpg",
+      "south_solar_roofs_plaza.jpg"
+    ]
+  },
+  "04_bridge_deck_top": {
+    "status": "OK",
+    "count": 2,
+    "description": "Close aerial along Ponte Pietro Bucci deck, parapets, lamps, grates",
+    "files": [
+      "bridge_deck_aerial_wide.jpg",
+      "bridge_deck_detail_hd.jpg"
+    ]
+  },
+  "05_cubi_facades": {
+    "status": "OK",
+    "count": 3,
+    "description": "Close-ups of terracotta Cubi walls, white window bays, twin globe lamps",
+    "files": [
+      "cubi_row_parking_view.jpg",
+      "cubo_34b_windows_closeup.jpg",
+      "cubo_corner_globes_street.jpg"
+    ]
+  },
+  "06_amphitheater": {
+    "status": "OK",
+    "count": 2,
+    "description": "Anfiteatro UniCal stage, grass terraces, green bench rows",
+    "files": [
+      "amphitheater_benches.jpg",
+      "amphitheater_stage.jpg"
+    ]
+  },
+  "07_polifunzionale_concrete": {
+    "status": "OK",
+    "count": 2,
+    "description": "Board-formed concrete blocks, pilotis, bright red ribbon windows",
+    "files": [
+      "polifunzionale_passage.jpg",
+      "polifunzionale_red_ribbons.jpg"
+    ]
+  },
+  "08_bridge_under_structure": {
+    "status": "MISSING",
+    "count": 0,
+    "description": "MISSING: underneath Ponte Bucci (piers, trusses, lower road, parking)",
+    "files": []
+  },
+  "09_aula_magna_library": {
+    "status": "MISSING",
+    "count": 0,
+    "description": "MISSING: Aula Magna & Biblioteca close-ups",
+    "files": []
+  },
+  "10_residences_quartieri": {
+    "status": "MISSING",
+    "count": 0,
+    "description": "MISSING: student residence blocks (Martensson/Chiodo/Monaci/Rocchi)",
+    "files": []
+  },
+  "11_mensa_services": {
+    "status": "MISSING",
+    "count": 0,
+    "description": "MISSING: Mense & TAU Teatro close-ups",
+    "files": []
+  },
+  "12_ground_materials_signage": {
+    "status": "MISSING",
+    "count": 0,
+    "description": "MISSING: close-ups of deck grates, paving, signs, benches, bollards",
+    "files": []
+  }
+}

@@ -14,15 +14,59 @@
     "azimuth_deg": 235.0,
     "note": "Warm Calabrian late-afternoon sun from SW casting crisp architectural shadows across Ponte Bucci and Cubi."
   },
+  "spawns": {
+    "omino": {
+      "pos": [
+        72.38,
+        35.08,
+        589.19
+      ],
+      "heading": [
+        -0.1133,
+        0.0,
+        -0.9936
+      ]
+    },
+    "car": {
+      "pos": [
+        -49.25,
+        30.61,
+        -16.33
+      ],
+      "heading": [
+        0.6064,
+        0.0,
+        0.7952
+      ]
+    }
+  },
+  "bridge_spine_gltf": {
+    "start": [
+      81.01,
+      34.93,
+      664.85
+    ],
+    "end": [
+      -72.52,
+      35.02,
+      -681.82
+    ]
+  },
+  "terrain_bounds_gltf": {
+    "x_min": -650.0,
+    "x_max": 560.0,
+    "z_min": -820.0,
+    "z_max": 920.0
+  },
   "totals": {
-    "vertices": 152415,
-    "triangles": 235148,
+    "vertices": 129317,
+    "triangles": 199836,
     "buildings": 327,
     "cubi": 99,
     "landmarks": 4,
     "context": 224,
     "trees": 650,
-    "web_glb_mb": 15.115
+    "web_glb_mb": 13.315
   },
   "zones": {
     "terrain": {
@@ -33,7 +77,7 @@
       "triangles": 42108,
       "collider": true,
       "unity_glb": "exports/unity/unical_terrain.glb",
-      "size_mb": 1.284
+      "size_mb": 1.271
     },
     "roads": {
       "objects": [
@@ -43,47 +87,47 @@
       "triangles": 8592,
       "collider": true,
       "unity_glb": "exports/unity/unical_roads.glb",
-      "size_mb": 1.628
+      "size_mb": 1.606
     },
     "bridge": {
       "objects": [
         "Ponte_Pietro_Bucci"
       ],
-      "vertices": 19464,
-      "triangles": 28484,
+      "vertices": 18192,
+      "triangles": 27452,
       "collider": true,
       "unity_glb": "exports/unity/unical_bridge.glb",
-      "size_mb": 3.085
+      "size_mb": 3.576
     },
     "cubi": {
       "objects": [
         "UniCal_Cubi"
       ],
-      "vertices": 48990,
-      "triangles": 76722,
+      "vertices": 28490,
+      "triangles": 43570,
       "collider": true,
       "unity_glb": "exports/unity/unical_cubi.glb",
-      "size_mb": 5.541
+      "size_mb": 3.383
     },
     "landmarks": {
       "objects": [
         "UniCal_Landmarks"
       ],
-      "vertices": 1684,
-      "triangles": 2987,
+      "vertices": 1158,
+      "triangles": 1987,
       "collider": true,
       "unity_glb": "exports/unity/unical_landmarks.glb",
-      "size_mb": 0.855
+      "size_mb": 0.76
     },
     "context": {
       "objects": [
         "UniCal_Context"
       ],
-      "vertices": 25026,
-      "triangles": 32759,
+      "vertices": 21666,
+      "triangles": 28151,
       "collider": true,
       "unity_glb": "exports/unity/unical_context.glb",
-      "size_mb": 2.542
+      "size_mb": 2.493
     },
     "vegetation": {
       "objects": [
@@ -93,17 +137,17 @@
       "triangles": 36456,
       "collider": false,
       "unity_glb": "exports/unity/unical_vegetation.glb",
-      "size_mb": 2.392
+      "size_mb": 2.374
     },
     "props": {
       "objects": [
         "UniCal_Streetlights"
       ],
-      "vertices": 4480,
-      "triangles": 7040,
+      "vertices": 7040,
+      "triangles": 11520,
       "collider": false,
       "unity_glb": "exports/unity/unical_props.glb",
-      "size_mb": 0.606
+      "size_mb": 0.619
     }
   },
   "presets": [

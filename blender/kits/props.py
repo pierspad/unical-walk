@@ -1,7 +1,6 @@
-"""Mediterranean vegetation & campus prop kits (shared batched meshes)."""
+"""Mediterranean vegetation & authentic UniCal twin-globe street lampposts."""
 from __future__ import annotations
 
-import math
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
@@ -28,7 +27,6 @@ def _add_ico(bm: bmesh.types.BMesh, center: Vector, sx: float, sy: float, sz: fl
 
 
 def build_trees_batch(trees: list[dict], mats: dict, collection: bpy.types.Collection) -> list[bpy.types.Object]:
-    """Batch Mediterranean pines, oaks, and Italian cypresses cleanly for low draw calls."""
     if not trees:
         return []
     mat_list = [
@@ -49,7 +47,7 @@ def build_trees_batch(trees: list[dict], mats: dict, collection: bpy.types.Colle
             _add_cyl(bm, p, 0.34 * s, 0.20 * s, 8.2 * s, 6, 0)
             _add_ico(bm, p + Vector((0, 0, 8.6 * s)), 4.6 * s, 4.3 * s, 1.75 * s, 1, 2)
             _add_ico(bm, p + Vector((1.4 * s, 0.8 * s, 9.2 * s)), 2.8 * s, 2.6 * s, 1.25 * s, 1, 2)
-        else:  # Mediterranean oak / holm oak
+        else:
             _add_cyl(bm, p, 0.32 * s, 0.18 * s, 3.6 * s, 6, 0)
             _add_ico(bm, p + Vector((0, 0, 5.4 * s)), 3.2 * s, 3.0 * s, 2.5 * s, 1, 1)
             _add_ico(bm, p + Vector((-1.1 * s, 0.9 * s, 4.8 * s)), 2.0 * s, 1.9 * s, 1.7 * s, 1, 1)
@@ -67,8 +65,7 @@ def build_trees_batch(trees: list[dict], mats: dict, collection: bpy.types.Colle
 
 
 def build_streetlights_batch(roads: list[dict], max_lights: int, mats: dict, collection: bpy.types.Collection) -> list[bpy.types.Object]:
-    """Place sleek modern LED streetlights along campus primary/service roads."""
-    mat_list = [mats["steel_dark"], mats["luminaire"]]
+    mat_list = [mats["steel_dark"], mats["lamp_globe"]]
     bm = bmesh.new()
     count = 0
     for r in roads:
@@ -96,20 +93,21 @@ def build_streetlights_batch(roads: list[dict], max_lights: int, mats: dict, col
             fwd = Vector((d.x, d.y, 0.0)).normalized()
             side = Vector((fwd.y, -fwd.x, 0.0))
             base = p0 + side * half_w - Vector((0, 0, 0.25))
-            # Pole + cantilevered arm + LED head
-            _add_cyl(bm, base, 0.11, 0.07, 6.2, 6, 0)
-            arm_c = base + Vector((0, 0, 6.15)) - side * 0.75
-            res = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(arm_c) @ Matrix.Diagonal((1.5, 0.14, 0.12, 1.0)))
+            _add_cyl(bm, base, 0.09, 0.06, 4.8, 6, 0)
+            bar_c = base + Vector((0, 0, 4.78))
+            rot = Matrix((
+                (side.x, fwd.x, 0.0, bar_c.x),
+                (side.y, fwd.y, 0.0, bar_c.y),
+                (0.0, 0.0, 1.0, bar_c.z),
+                (0.0, 0.0, 0.0, 1.0),
+            ))
+            res = bmesh.ops.create_cube(bm, size=1.0, matrix=rot @ Matrix.Diagonal((0.95, 0.07, 0.07, 1.0)))
             verts = set(res["verts"])
             for f in bm.faces:
                 if all(v in verts for v in f.verts):
                     f.material_index = 0
-            lum_c = base + Vector((0, 0, 6.06)) - side * 1.25
-            res2 = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(lum_c) @ Matrix.Diagonal((0.62, 0.24, 0.07, 1.0)))
-            verts2 = set(res2["verts"])
-            for f in bm.faces:
-                if all(v in verts2 for v in f.verts):
-                    f.material_index = 1
+            for gs in (-0.42, 0.42):
+                _add_ico(bm, bar_c + side * gs + Vector((0, 0, 0.24)), 0.22, 0.22, 0.22, 1, 1)
             count += 1
 
     if count == 0:

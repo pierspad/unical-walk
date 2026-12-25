@@ -381,6 +381,18 @@ def main() -> int:
     print(f"[save] {blend_path.relative_to(ROOT)}")
 
     # Export manifest with glTF/Unity/Three.js (+Y up) coordinates
+    # Pick a real road spawn near the middle of campus for Car Drive mode
+    road_candidates = [r for r in roads if r.get("kind") == "road" and r.get("highway") in ("tertiary", "unclassified", "service") and len(r.get("points", [])) >= 2]
+    car_spawn_b = (p_south["x"] + right.x * 28, p_south["y"] + right.y * 28, p_south["ground_z"] + 0.5)
+    car_heading_b = (axis.x, axis.y)
+    if road_candidates:
+        best_r = min(road_candidates, key=lambda r: abs(r["points"][0][1] - p_mid["y"]))
+        rp0, rp1 = best_r["points"][0], best_r["points"][1]
+        car_spawn_b = (rp0[0], rp0[1], rp0[2] + 0.45)
+        dx, dy = rp1[0] - rp0[0], rp1[1] - rp0[1]
+        dlen = math.hypot(dx, dy) or 1.0
+        car_heading_b = (dx / dlen, dy / dlen)
+
     manifest = {
         "name": cfg["name"],
         "version": cfg["version"],
@@ -389,6 +401,26 @@ def main() -> int:
         "ref_elevation_m": terrain["ref_elevation_m"],
         "bridge_length_m": bridge["length_m"],
         "sun": cfg["sun"],
+        "spawns": {
+            "omino": {
+                "pos": blender_to_gltf((p_south["x"], p_south["y"], p_south["deck_z"] + 0.15)),
+                "heading": [round(float(axis.x), 4), 0.0, round(float(-axis.y), 4)],
+            },
+            "car": {
+                "pos": blender_to_gltf(car_spawn_b),
+                "heading": [round(float(car_heading_b[0]), 4), 0.0, round(float(-car_heading_b[1]), 4)],
+            },
+        },
+        "bridge_spine_gltf": {
+            "start": blender_to_gltf((bridge["start"][0], bridge["start"][1], p_south["deck_z"])),
+            "end": blender_to_gltf((bridge["end"][0], bridge["end"][1], p_north["deck_z"])),
+        },
+        "terrain_bounds_gltf": {
+            "x_min": float(terrain["x_min"]),
+            "x_max": float(terrain["x_max"]),
+            "z_min": float(-terrain["y_max"]),
+            "z_max": float(-terrain["y_min"]),
+        },
         "totals": {
             "vertices": sum(z["vertices"] for z in zone_stats.values()),
             "triangles": sum(z["triangles"] for z in zone_stats.values()),

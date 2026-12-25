@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>UniCal Walk — 3D Campus Explorer</title>
+    <title>UniCal Walk — Campus 3D Interattivo</title>
   </head>
   <body>
     <canvas id="scene-canvas"></canvas>
@@ -27,21 +27,41 @@
 
       <div id="hud-body">
         <section>
-          <div class="section-label">Modalità Camera</div>
-          <div class="btn-row">
-            <button id="mode-orbit" class="active">Orbita</button>
-            <button id="mode-walk">Esplora (WASD)</button>
+          <div class="section-label">Modalità</div>
+          <div class="btn-row three">
+            <button id="mode-omino" class="active" title="Tasto 1">🚶 Omino</button>
+            <button id="mode-car" title="Tasto 2">🚗 Auto</button>
+            <button id="mode-orbit" title="Tasto 3">🛸 Orbita</button>
           </div>
-          <p id="mode-hint" class="hint">Trascina per ruotare · Rotella per zoom · Destro per pan</p>
+          <p id="mode-hint" class="hint">WASD muovi · Click a terra per camminarci · V 1ª/3ª persona · Shift corri</p>
+        </section>
+
+        <section id="car-telemetry" class="telemetry hidden">
+          <span>Velocità: <strong id="car-speed">0 km/h</strong></span>
+          <button id="reset-spawn" class="mini-btn">Respawn</button>
+        </section>
+
+        <section id="omino-controls" class="telemetry">
+          <span>Vista: <strong id="view-label">3ª Persona</strong></span>
+          <button id="toggle-fpv" class="mini-btn">Cambia (V)</button>
         </section>
 
         <section>
-          <div class="section-label">Punti di Vista</div>
+          <div class="section-label">Teletrasporto</div>
           <div id="preset-list" class="preset-grid"></div>
         </section>
 
         <section>
-          <div class="section-label">Sole (Ora del Giorno): <strong id="sun-label">16:30</strong></div>
+          <div class="section-label">Qualità Grafica</div>
+          <div class="btn-row three">
+            <button id="q-low" data-q="low">Veloce</button>
+            <button id="q-med" data-q="med" class="active">Media</button>
+            <button id="q-high" data-q="high">Alta</button>
+          </div>
+        </section>
+
+        <section>
+          <div class="section-label">Sole: <strong id="sun-label">16:30</strong></div>
           <input id="sun-slider" type="range" min="7" max="19.5" step="0.1" value="16.5" />
         </section>
 
@@ -50,12 +70,17 @@
           <div id="zone-list" class="zone-grid"></div>
         </section>
 
-        <section class="stats" id="stats-box">
+        <section class="stats">
           <span>Triangoli: <strong id="stat-tris">—</strong></span>
           <span>FPS: <strong id="stat-fps">—</strong></span>
         </section>
       </div>
     </aside>
+
+    <div id="minimap-wrap" title="Clicca sulla mappa per teletrasportare Omino o Auto">
+      <div class="minimap-title">Mappa Rapida (click)</div>
+      <canvas id="minimap" width="176" height="210"></canvas>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

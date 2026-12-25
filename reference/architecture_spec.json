@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "source": "Direct pixel sampling & visual tracing from 15 categorized UniCal reference photos",
+  "palette_srgb": {
+    "cubo_terracotta": [
+      0.4157,
+      0.2314,
+      0.2079
+    ],
+    "cubo_terracotta_hex": "#6A3B35",
+    "cubo_window_frame": [
+      0.5275,
+      0.5529,
+      0.6039
+    ],
+    "cubo_window_glass": [
+      0.5294,
+      0.6039,
+      0.6471
+    ],
+    "polifunzionale_concrete": [
+      0.8549,
+      0.8745,
+      0.8549
+    ],
+    "polifunzionale_red_frame": [
+      0.7333,
+      0.4647,
+      0.4745
+    ],
+    "bridge_deck_concrete": [
+      0.2784,
+      0.3059,
+      0.3608
+    ],
+    "solar_panel": [
+      0.3882,
+      0.3843,
+      0.449
+    ],
+    "hills_grass": [
+      0.2667,
+      0.3294,
+      0.0353
+    ]
+  },
+  "cubo_architecture": {
+    "wall_style": "Solid matte terracotta-red masonry plaster (no dark curtain walls)",
+    "window_style": "Recessed white-framed multi-pane modular bays (5-6 vertical casements per bay)",
+    "window_recess_m": 0.28,
+    "floor_height_m": 3.8,
+    "parapet_cap_m": 0.32,
+    "rooftop": "Flat waterproof membrane + dark blue-grey solar PV arrays + HVAC boxes",
+    "skybridges": "White/light-concrete enclosed horizontal crossover volumes between East/West Cubi"
+  },
+  "bridge_architecture": {
+    "overhead_portals": false,
+    "lamp_style": "Tall slender silver multi-globe / floodlight masts along deck edges",
+    "parapet_style": "Low brick-red masonry parapet walls with light metal top handrail",
+    "deck_style": "Light concrete + central/side metal-grate pedestrian spans with expansion joints",
+    "entrances": "Curved plazas lined with international flagpoles on both sides"
+  },
+  "polifunzionale_architecture": {
+    "wall_style": "Raw board-formed light grey concrete on pilotis columns",
+    "window_style": "Continuous horizontal bright red-framed ribbon windows"
+  },
+  "street_props": {
+    "lampposts": "Classic twin white spherical-globe lamps on dark poles (seen in cubo_corner_globes_street.jpg)",
+    "trees": "Mediterranean umbrella stone pines, oaks, and Italian cypresses"
+  },
+  "missing_details_to_photograph": [
+    "08_bridge_under_structure: underneath Ponte Bucci (pier caps, steel trusses, service road, parking bays)",
+    "09_aula_magna_library: exterior close-ups of Aula Magna & Biblioteca entrances",
+    "10_residences_quartieri: close-ups of Martensson, Chiodo, Monaci, Rocchi blocks",
+    "11_mensa_services: Mensa 1/2/3/4 facades and TAU Teatro Auditorium",
+    "12_ground_materials_signage: close-up textures of bridge grate, paving, crosswalks, campus signs, benches"
+  ]
+}

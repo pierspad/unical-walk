@@ -1,7 +1,13 @@
-"""Procedural Ponte Pietro Bucci structural generator (double-level viaduct)."""
+"""Procedural Ponte Pietro Bucci generator matched to real UniCal photos:
+- NO invented black overhead steel portals
+- Alternating light concrete & metallic-grate pedestrian deck sections
+- Low brick-red terracotta parapet walls + light steel safety handrail
+- Slender silver multi-globe / floodlight masts along deck sides
+- Iconic international flagpoles lining both South & North approaches
+- Lower vehicular/service deck, diagonal steel trusses & deep concrete piers
+"""
 from __future__ import annotations
 
-import math
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
@@ -9,7 +15,6 @@ from kits.materials import apply_box_uv
 
 
 def _add_box_between(bm: bmesh.types.BMesh, p0: Vector, p1: Vector, sx: float, sy: float, mat_idx: int) -> None:
-    """Add an oriented rectangular beam connecting p0 and p1."""
     vec = p1 - p0
     length = vec.length
     if length < 1e-4:
@@ -32,11 +37,6 @@ def _add_box_between(bm: bmesh.types.BMesh, p0: Vector, p1: Vector, sx: float, s
             f.material_index = mat_idx
 
 
-def _add_quad(bm: bmesh.types.BMesh, v0: Vector, v1: Vector, v2: Vector, v3: Vector, mat_idx: int) -> None:
-    f = bm.faces.new((bm.verts.new(v0), bm.verts.new(v1), bm.verts.new(v2), bm.verts.new(v3)))
-    f.material_index = mat_idx
-
-
 def _add_oriented_box(bm: bmesh.types.BMesh, center: Vector, fwd: Vector, right: Vector, up: Vector, w: float, l: float, h: float, mat_idx: int) -> None:
     rot = Matrix((
         (right.x, fwd.x, up.x, center.x),
@@ -45,6 +45,23 @@ def _add_oriented_box(bm: bmesh.types.BMesh, center: Vector, fwd: Vector, right:
         (0.0, 0.0, 0.0, 1.0),
     ))
     res = bmesh.ops.create_cube(bm, size=1.0, matrix=rot @ Matrix.Diagonal((w, l, h, 1.0)))
+    verts = set(res["verts"])
+    for f in bm.faces:
+        if all(v in verts for v in f.verts):
+            f.material_index = mat_idx
+
+
+def _add_cyl(bm: bmesh.types.BMesh, base: Vector, r0: float, r1: float, h: float, segs: int, mat_idx: int) -> None:
+    res = bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=False,
+        segments=segs,
+        radius1=r0,
+        radius2=r1,
+        depth=h,
+        matrix=Matrix.Translation(base + Vector((0, 0, h * 0.5))),
+    )
     verts = set(res["verts"])
     for f in bm.faces:
         if all(v in verts for v in f.verts):
@@ -61,14 +78,19 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
     up = Vector((0.0, 0.0, 1.0))
 
     mat_list = [
-        mats["paving"],        # 0 upper deck walkway
-        mats["asphalt"],       # 1 lower vehicular deck
-        mats["concrete"],      # 2 concrete piers & slabs
-        mats["steel_dark"],    # 3 steel truss, arches, rail posts
-        mats["glass_rail"],    # 4 glass balustrade panels
-        mats["curb"],          # 5 edge curbs / central stripe
-        mats["luminaire"],     # 6 lamp glow
-        mats["wood_bench"],    # 7 benches
+        mats["paving"],           # 0 concrete deck paving
+        mats["bridge_grate"],     # 1 metallic pedestrian grate spans
+        mats["asphalt"],          # 2 lower vehicular deck
+        mats["concrete"],         # 3 concrete piers & structural slab
+        mats["cubo_terracotta"],  # 4 low brick-red parapet walls
+        mats["steel_silver"],     # 5 galvanized railings & multi-lamp masts
+        mats["steel_dark"],       # 6 lower diagonal steel trusses
+        mats["lamp_globe"],       # 7 floodlight / globe lamps
+        mats["wood_bench"],       # 8 dark green campus benches
+        mats["flag_red"],         # 9
+        mats["flag_blue"],        # 10
+        mats["flag_green"],       # 11
+        mats["flag_gold"],        # 12
     ]
 
     bm = bmesh.new()
@@ -77,7 +99,6 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
     half_lw = lower_w * 0.5
     lower_thick = 0.55
 
-    # Build continuous segmented upper & lower decks, trusses, curbs & balustrades
     for i in range(len(profile) - 1):
         p0 = profile[i]
         p1 = profile[i + 1]
@@ -87,106 +108,84 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
         mid = (c0 + c1) * 0.5
         fwd3 = (c1 - c0).normalized()
 
-        # Upper pedestrian deck slab
-        _add_oriented_box(bm, mid - up * (deck_thick * 0.5), fwd3, right, up, width, seg_len + 0.05, deck_thick, 2)
-        # Upper paving surface skin (slightly raised to avoid z-fighting)
-        _add_oriented_box(bm, mid + up * 0.03, fwd3, right, up, width - 0.8, seg_len + 0.04, 0.06, 0)
-        # Edge stone curbs + subtle dark architectural center runner
-        for side in (-1.0, 1.0):
-            _add_oriented_box(bm, mid + right * (side * (half_w - 0.25)) + up * 0.16, fwd3, right, up, 0.5, seg_len + 0.04, 0.32, 5)
-        _add_oriented_box(bm, mid + up * 0.062, fwd3, right, up, 0.26, seg_len + 0.04, 0.015, 3)
+        _add_oriented_box(bm, mid - up * (deck_thick * 0.5), fwd3, right, up, width, seg_len + 0.05, deck_thick, 3)
 
-        # Lower vehicular deck slab (only where ground clearance allows comfortably)
+        deck_mat = 1 if (i % 5 in (2, 3)) else 0
+        _add_oriented_box(bm, mid + up * 0.03, fwd3, right, up, width - 0.9, seg_len + 0.04, 0.06, deck_mat)
+
+        for side in (-1.0, 1.0):
+            edge_off = right * (side * (half_w - 0.24))
+            _add_oriented_box(bm, mid + edge_off + up * 0.36, fwd3, right, up, 0.48, seg_len + 0.05, 0.72, 4)
+            r0 = c0 + edge_off + up * 1.12
+            r1 = c1 + edge_off + up * 1.12
+            _add_box_between(bm, r0, r1, 0.07, 0.07, 5)
+            _add_box_between(bm, c0 + edge_off + up * 0.70, r0, 0.06, 0.06, 5)
+
         g_min = min(p0["ground_z"], p1["ground_z"])
         if mid.z - lower_drop > g_min + 0.6:
             lm0 = c0 - up * lower_drop
             lm1 = c1 - up * lower_drop
             lmid = (lm0 + lm1) * 0.5
-            _add_oriented_box(bm, lmid - up * (lower_thick * 0.5), fwd3, right, up, lower_w, seg_len + 0.05, lower_thick, 2)
-            _add_oriented_box(bm, lmid + up * 0.03, fwd3, right, up, lower_w - 0.7, seg_len + 0.04, 0.06, 1)
+            _add_oriented_box(bm, lmid - up * (lower_thick * 0.5), fwd3, right, up, lower_w, seg_len + 0.05, lower_thick, 3)
+            _add_oriented_box(bm, lmid + up * 0.03, fwd3, right, up, lower_w - 0.7, seg_len + 0.04, 0.06, 2)
 
-            # Iconic UniCal diagonal Warren/Pratt steel trusses connecting upper & lower decks
             for side in (-1.0, 1.0):
-                u0 = c0 + right * (side * (half_w - 0.35)) - up * (deck_thick * 0.7)
-                u1 = c1 + right * (side * (half_w - 0.35)) - up * (deck_thick * 0.7)
-                l0 = lm0 + right * (side * (half_lw - 0.15)) - up * 0.05
-                l1 = lm1 + right * (side * (half_lw - 0.15)) - up * 0.05
-                # Chords & verticals
-                _add_box_between(bm, u0, u1, 0.30, 0.34, 3)
-                _add_box_between(bm, l0, l1, 0.28, 0.32, 3)
-                _add_box_between(bm, u0, l0, 0.26, 0.26, 3)
-                # Alternating diagonals for authentic engineering truss rhythm
+                u0 = c0 + right * (side * (half_w - 0.38)) - up * (deck_thick * 0.7)
+                u1 = c1 + right * (side * (half_w - 0.38)) - up * (deck_thick * 0.7)
+                l0 = lm0 + right * (side * (half_lw - 0.16)) - up * 0.05
+                l1 = lm1 + right * (side * (half_lw - 0.16)) - up * 0.05
+                _add_box_between(bm, u0, u1, 0.28, 0.32, 6)
+                _add_box_between(bm, l0, l1, 0.26, 0.30, 6)
+                _add_box_between(bm, u0, l0, 0.24, 0.24, 6)
                 if i % 2 == 0:
-                    _add_box_between(bm, u0, l1, 0.20, 0.20, 3)
+                    _add_box_between(bm, u0, l1, 0.18, 0.18, 6)
                 else:
-                    _add_box_between(bm, l0, u1, 0.20, 0.20, 3)
+                    _add_box_between(bm, l0, u1, 0.18, 0.18, 6)
 
-        # Steel & glass balustrades along upper pedestrian deck
-        for side in (-1.0, 1.0):
-            base_off = right * (side * (half_w - 0.14))
-            b0 = c0 + base_off + up * 0.30
-            b1 = c1 + base_off + up * 0.30
-            t0 = b0 + up * 0.95
-            t1 = b1 + up * 0.95
-            # Top & mid handrails
-            _add_box_between(bm, t0, t1, 0.09, 0.07, 3)
-            _add_box_between(bm, b0 + up * 0.10, b1 + up * 0.10, 0.06, 0.06, 3)
-            # Posts every segment end
-            _add_box_between(bm, b0, t0, 0.08, 0.08, 3)
-            # Semi-transparent glass panel
-            _add_quad(bm, b0 + up * 0.12, b1 + up * 0.12, t1 - up * 0.06, t0 - up * 0.06, 4)
-
-    # Reinforced concrete twin piers anchored deep into valley slopes (~every 30m)
-    pier_spacing = 2
-    for i in range(0, len(profile), pier_spacing):
+    for i in range(0, len(profile), 2):
         p = profile[i]
-        top_pt = Vector((p["x"], p["y"], p["deck_z"] - lower_drop - lower_thick))
+        pier_top_z = p["deck_z"] - lower_drop - lower_thick
         ground_z = p["ground_z"]
-        pier_top_z = top_pt.z
-        pier_bot_z = ground_z - 4.0  # anchor deep below slope
+        pier_bot_z = ground_z - 4.5
         if pier_top_z - pier_bot_z < 1.2:
             continue
         height = pier_top_z - pier_bot_z
-        cap_center = Vector((p["x"], p["y"], pier_top_z + 0.25))
-        # Pier cross-beam cap
-        _add_oriented_box(bm, cap_center, axis, right, up, width * 0.92, 1.65, 0.95, 2)
-        # Twin columns per pier bent
+        _add_oriented_box(bm, Vector((p["x"], p["y"], pier_top_z + 0.25)), axis, right, up, width * 0.92, 1.65, 0.95, 3)
         for side in (-1.0, 1.0):
             col_xy = Vector((p["x"], p["y"], 0.0)) + right * (side * (width * 0.34))
-            col_center = Vector((col_xy.x, col_xy.y, (pier_top_z + pier_bot_z) * 0.5))
-            _add_oriented_box(bm, col_center, axis, right, up, 1.15, 1.35, height, 2)
-            # Plinth collar near ground
-            _add_oriented_box(bm, Vector((col_xy.x, col_xy.y, ground_z + 0.4)), axis, right, up, 1.55, 1.75, 2.2, 2)
-        # Horizontal tie-beam on tall piers (> 8m)
+            _add_oriented_box(bm, Vector((col_xy.x, col_xy.y, (pier_top_z + pier_bot_z) * 0.5)), axis, right, up, 1.15, 1.35, height, 3)
+            _add_oriented_box(bm, Vector((col_xy.x, col_xy.y, ground_z + 0.4)), axis, right, up, 1.55, 1.75, 2.2, 3)
         if height > 8.0:
-            tie_z = (pier_top_z + ground_z) * 0.5
-            _add_oriented_box(bm, Vector((p["x"], p["y"], tie_z)), axis, right, up, width * 0.72, 0.85, 0.75, 2)
+            _add_oriented_box(bm, Vector((p["x"], p["y"], (pier_top_z + ground_z) * 0.5)), axis, right, up, width * 0.72, 0.85, 0.75, 3)
 
-    # Overhead architectural portal frames / light masts & benches (iconic rhythm)
-    for i in range(1, len(profile) - 1, 3):
+    for i in range(2, len(profile) - 2, 3):
         p = profile[i]
-        c = Vector((p["x"], p["y"], p["deck_z"]))
-        portal_h = 5.4
-        l_base = c - right * (half_w - 0.15)
-        r_base = c + right * (half_w - 0.15)
-        l_top = l_base + up * portal_h
-        r_top = r_base + up * portal_h
-        _add_box_between(bm, l_base, l_top, 0.24, 0.30, 3)
-        _add_box_between(bm, r_base, r_top, 0.24, 0.30, 3)
-        _add_box_between(bm, l_top, r_top, 0.24, 0.34, 3)
-        # Sleek twin hanging luminaires under portal
-        for side in (-0.32, 0.32):
-            lamp_pos = c + right * (side * width) + up * (portal_h - 0.22)
-            _add_oriented_box(bm, lamp_pos, axis, right, up, 0.9, 0.26, 0.09, 6)
+        side = 1.0 if (i // 3) % 2 == 0 else -1.0
+        base = Vector((p["x"], p["y"], p["deck_z"] + 0.04)) + right * (side * (half_w - 0.55))
+        _add_cyl(bm, base, 0.11, 0.07, 7.6, 8, 5)
+        for tier_z in (6.1, 7.0):
+            for lside in (-0.38, 0.38):
+                arm = base + Vector((0, 0, tier_z)) + right * lside
+                _add_box_between(bm, base + Vector((0, 0, tier_z)), arm, 0.05, 0.05, 5)
+                _add_oriented_box(bm, arm, axis, right, up, 0.24, 0.24, 0.20, 7)
 
-    # Pedestrian benches along alternating sides of upper deck
-    for i in range(2, len(profile) - 2, 2):
+    for i in range(3, len(profile) - 3, 2):
         p = profile[i]
-        side = 1.0 if (i // 2) % 2 == 0 else -1.0
+        side = -1.0 if (i // 2) % 2 == 0 else 1.0
         bc = Vector((p["x"], p["y"], p["deck_z"] + 0.06)) + right * (side * (half_w - 1.55))
-        _add_oriented_box(bm, bc + up * 0.44, axis, right, up, 0.56, 2.4, 0.08, 7)
-        _add_oriented_box(bm, bc + up * 0.22 - axis * 0.95, axis, right, up, 0.48, 0.14, 0.44, 3)
-        _add_oriented_box(bm, bc + up * 0.22 + axis * 0.95, axis, right, up, 0.48, 0.14, 0.44, 3)
+        _add_oriented_box(bm, bc + up * 0.44, axis, right, up, 0.54, 2.3, 0.08, 8)
+        _add_oriented_box(bm, bc + up * 0.22 - axis * 0.9, axis, right, up, 0.46, 0.14, 0.44, 6)
+        _add_oriented_box(bm, bc + up * 0.22 + axis * 0.9, axis, right, up, 0.46, 0.14, 0.44, 6)
+
+    flag_indices = list(range(0, min(6, len(profile)))) + list(range(max(0, len(profile) - 6), len(profile)))
+    for k, i in enumerate(sorted(set(flag_indices))):
+        p = profile[i]
+        for s_idx, side in enumerate((-1.0, 1.0)):
+            base = Vector((p["x"], p["y"], p["deck_z"] + 0.04)) + right * (side * (half_w + 0.35))
+            _add_cyl(bm, base, 0.06, 0.035, 6.4, 6, 5)
+            fmat = 9 + ((k + s_idx) % 4)
+            fcenter = base + up * 5.65 + right * (side * 0.68)
+            _add_oriented_box(bm, fcenter, axis, right, up, 1.25, 0.05, 0.82, fmat)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("Ponte_Pietro_Bucci_Mesh")
@@ -196,6 +195,6 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
     obj = bpy.data.objects.new("Ponte_Pietro_Bucci", mesh)
     for m in mat_list:
         obj.data.materials.append(m)
-    apply_box_uv(obj, scale=0.18)
+    apply_box_uv(obj, scale=0.20)
     collection.objects.link(obj)
     return [obj]
