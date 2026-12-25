@@ -305,6 +305,37 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
+// Compact building AABB collision resolver so Omino & Car slide off walls instead of ghosting through Cubi
+function resolveBuildingCollision(pos, radius = 0.6) {
+  const cols = manifest?.colliders;
+  if (!cols || !cols.length) return;
+  for (let i = 0; i < cols.length; i++) {
+    const [x0, z0, x1, z1, y0, y1] = cols[i];
+    if (pos.y < y0 - 0.5 || pos.y > y1 + 0.5) continue;
+    const cx = THREE.MathUtils.clamp(pos.x, x0, x1);
+    const cz = THREE.MathUtils.clamp(pos.z, z0, z1);
+    const dx = pos.x - cx;
+    const dz = pos.z - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < radius * radius) {
+      if (d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        const push = radius - d;
+        pos.x += (dx / d) * push;
+        pos.z += (dz / d) * push;
+      } else {
+        // Inside box: push out along nearest edge
+        const dl = pos.x - x0, dr = x1 - pos.x, dt = pos.z - z0, db = z1 - pos.z;
+        const m = Math.min(dl, dr, dt, db);
+        if (m === dl) pos.x = x0 - radius;
+        else if (m === dr) pos.x = x1 + radius;
+        else if (m === dt) pos.z = z0 - radius;
+        else pos.z = z1 + radius;
+      }
+    }
+  }
+}
+
 function groundHeightAt(x, z, fromY = 260) {
   if (!walkableMeshes.length) return null;
   raycaster.set(new THREE.Vector3(x, fromY, z), downDir);
@@ -711,6 +742,7 @@ function updateOmino(dt) {
   }
   ominoState.velY -= 16.5 * dt;
   ominoState.pos.y += ominoState.velY * dt;
+  resolveBuildingCollision(ominoState.pos, 0.55);
   if (gy !== null && ominoState.pos.y <= gy + 0.02) {
     ominoState.pos.y = gy;
     ominoState.velY = 0;
@@ -784,6 +816,11 @@ function updateCar(dt) {
   const fz = Math.cos(carState.yaw);
   carState.pos.x += fx * carState.speed * dt;
   carState.pos.z += fz * carState.speed * dt;
+  const beforeX = carState.pos.x, beforeZ = carState.pos.z;
+  resolveBuildingCollision(carState.pos, 1.35);
+  if (Math.hypot(carState.pos.x - beforeX, carState.pos.z - beforeZ) > 0.01) {
+    carState.speed *= 0.35;
+  }
 
   // Dual-axle raycast to hug hills smoothly!
   const yCenter = groundHeightAt(carState.pos.x, carState.pos.z, carState.pos.y + 8.0);

@@ -1,0 +1,702 @@
+{
+  "1314088775882531": {
+    "file": "mly_1314088775882531.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.22616668456,
+        39.361370041891
+      ]
+    },
+    "compass_angle": 342.2406411171,
+    "captured_at": 1684575977236,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "261990196331924": {
+    "file": "mly_261990196331924.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225991430125,
+        39.361361109544
+      ]
+    },
+    "compass_angle": 315.24061870575,
+    "captured_at": 1684575995319,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "164241423283321": {
+    "file": "mly_164241423283321.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226243711262,
+        39.360969304065
+      ]
+    },
+    "compass_angle": 340.24061965942,
+    "captured_at": 1684575941302,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "625806582802185": {
+    "file": "mly_625806582802185.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226276153187,
+        39.360720675333
+      ]
+    },
+    "compass_angle": 353.24060821533,
+    "captured_at": 1684575919225,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "239341715447152": {
+    "file": "mly_239341715447152.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226253014442,
+        39.360913300258
+      ]
+    },
+    "compass_angle": 348.24061822891,
+    "captured_at": 1684575936255,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "1491715014501976": {
+    "file": "mly_1491715014501976.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226053981663,
+        39.362637407714
+      ]
+    },
+    "compass_angle": 344.49380064011,
+    "captured_at": 1431680324156,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "1200225637319800": {
+    "file": "mly_1200225637319800.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226047736985,
+        39.361350426427
+      ]
+    },
+    "compass_angle": 301.24062728882,
+    "captured_at": 1684575991235,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "1174621053233083": {
+    "file": "mly_1174621053233083.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226239103603,
+        39.36101275192
+      ]
+    },
+    "compass_angle": 348.24062538147,
+    "captured_at": 1684575945222,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "640034521502083": {
+    "file": "mly_640034521502083.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226217639466,
+        39.361124425498
+      ]
+    },
+    "compass_angle": 343.24063014984,
+    "captured_at": 1684575955236,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "1164493964012523": {
+    "file": "mly_1164493964012523.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225884264982,
+        39.363844081363
+      ]
+    },
+    "compass_angle": 238.83231306076,
+    "captured_at": 1431680104388,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "1463604583980564": {
+    "file": "mly_1463604583980564.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.22602664617,
+        39.362864247609
+      ]
+    },
+    "compass_angle": 257.25457882881,
+    "captured_at": 1431680134910,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "1186569845127069": {
+    "file": "mly_1186569845127069.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.22603207085,
+        39.36297222077
+      ]
+    },
+    "compass_angle": 332.00677967072,
+    "captured_at": 1431680350328,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "271017257863960": {
+    "file": "mly_271017257863960.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226061648705,
+        39.362783579253
+      ]
+    },
+    "compass_angle": 343.14095854759,
+    "captured_at": 1431680335046,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "569270155313419": {
+    "file": "mly_569270155313419.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225979949865,
+        39.36174480079
+      ]
+    },
+    "compass_angle": 363.24064016342,
+    "captured_at": 1684576055574,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "2830576847191727": {
+    "file": "mly_2830576847191727.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225992738007,
+        39.363030946974
+      ]
+    },
+    "compass_angle": 211.59847450256,
+    "captured_at": 1431680121787,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "199919871756256": {
+    "file": "mly_199919871756256.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226064640116,
+        39.362815167873
+      ]
+    },
+    "compass_angle": 342.21182513237,
+    "captured_at": 1431680337212,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "214316377121306": {
+    "file": "mly_214316377121306.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226126770559,
+        39.362361587506
+      ]
+    },
+    "compass_angle": 192.03377509117,
+    "captured_at": 1431680180626,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "271300378057572": {
+    "file": "mly_271300378057572.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225994111075,
+        39.363171253323
+      ]
+    },
+    "compass_angle": 343.75910186768,
+    "captured_at": 1431680365604,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "257263746097646": {
+    "file": "mly_257263746097646.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226025916203,
+        39.363004241199
+      ]
+    },
+    "compass_angle": 333.5448012352,
+    "captured_at": 1431680352500,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "293105712312065": {
+    "file": "mly_293105712312065.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226017919267,
+        39.362911475675
+      ]
+    },
+    "compass_angle": 270.28382372856,
+    "captured_at": 1431680130541,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "2942860002617384": {
+    "file": "mly_2942860002617384.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226057411474,
+        39.362842283397
+      ]
+    },
+    "compass_angle": 340.93729615211,
+    "captured_at": 1431680339387,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "303416007892614": {
+    "file": "mly_303416007892614.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226048043952,
+        39.362725234606
+      ]
+    },
+    "compass_angle": 237.90612983704,
+    "captured_at": 1431680147998,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "286174413213292": {
+    "file": "mly_286174413213292.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225979774092,
+        39.363260844663
+      ]
+    },
+    "compass_angle": 232.0111386776,
+    "captured_at": 1431680110912,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "321275656087971": {
+    "file": "mly_321275656087971.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225978734375,
+        39.363254023068
+      ]
+    },
+    "compass_angle": 336.65536928177,
+    "captured_at": 1431680372139,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "303376911202601": {
+    "file": "mly_303376911202601.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226012692069,
+        39.363060326291
+      ]
+    },
+    "compass_angle": 333.30234265327,
+    "captured_at": 1431680356887,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "293187849077814": {
+    "file": "mly_293187849077814.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226003965273,
+        39.363118837647
+      ]
+    },
+    "compass_angle": 341.17999625206,
+    "captured_at": 1431680361260,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "2920541101556581": {
+    "file": "mly_2920541101556581.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226059248621,
+        39.362751189578
+      ]
+    },
+    "compass_angle": 342.43799042702,
+    "captured_at": 1431680332881,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "3718160218313028": {
+    "file": "mly_3718160218313028.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226068401252,
+        39.36268754138
+      ]
+    },
+    "compass_angle": 340.80551433563,
+    "captured_at": 1431680328514,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "505421784161872": {
+    "file": "mly_505421784161872.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226023917097,
+        39.363028534696
+      ]
+    },
+    "compass_angle": 334.64572405815,
+    "captured_at": 1431680354697,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "225701499324719": {
+    "file": "mly_225701499324719.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226163338379,
+        39.362325132863
+      ]
+    },
+    "compass_angle": 194.87776517868,
+    "captured_at": 1431680184976,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "455859215699945": {
+    "file": "mly_455859215699945.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226013534183,
+        39.362954669072
+      ]
+    },
+    "compass_angle": 243.05879306793,
+    "captured_at": 1431680126174,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "487334696030888": {
+    "file": "mly_487334696030888.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226037363227,
+        39.362865852719
+      ]
+    },
+    "compass_angle": 336.53089857101,
+    "captured_at": 1431680341558,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "4094324890630694": {
+    "file": "mly_4094324890630694.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.22599441415,
+        39.363228544525
+      ]
+    },
+    "compass_angle": 340.84030723572,
+    "captured_at": 1431680369973,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "462973935009146": {
+    "file": "mly_462973935009146.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225982494698,
+        39.363067489662
+      ]
+    },
+    "compass_angle": 217.59393048286,
+    "captured_at": 1431680117438,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "1192540931436439": {
+    "file": "mly_1192540931436439.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225863585741,
+        39.362223957998
+      ]
+    },
+    "compass_angle": 286.240670681,
+    "captured_at": 1684576118201,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "2432862276889700": {
+    "file": "mly_2432862276889700.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226017190088,
+        39.361795748554
+      ]
+    },
+    "compass_angle": 357.24065685272,
+    "captured_at": 1684576061217,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "222123183893251": {
+    "file": "mly_222123183893251.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225892931634,
+        39.361587319443
+      ]
+    },
+    "compass_angle": 344.24062108994,
+    "captured_at": 1684576021285,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "198643059757861": {
+    "file": "mly_198643059757861.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226031881551,
+        39.361824312238
+      ]
+    },
+    "compass_angle": 353.24066829681,
+    "captured_at": 1684576064284,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "196143660028278": {
+    "file": "mly_196143660028278.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225981692233,
+        39.361749350984
+      ]
+    },
+    "compass_angle": 5.2406401634216,
+    "captured_at": 1684576056086,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "815296782675027": {
+    "file": "mly_815296782675027.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225943379743,
+        39.363530016031
+      ]
+    },
+    "compass_angle": 233.83926844597,
+    "captured_at": 1431680108736,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "3373277189590809": {
+    "file": "mly_3373277189590809.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.22603246587,
+        39.361938817108
+      ]
+    },
+    "compass_angle": 353.24068164825,
+    "captured_at": 1684576078207,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "639818324243911": {
+    "file": "mly_639818324243911.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226041910462,
+        39.361904460345
+      ]
+    },
+    "compass_angle": 353.24067354202,
+    "captured_at": 1684576072272,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "146322214114989": {
+    "file": "mly_146322214114989.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226091321452,
+        39.362396335267
+      ]
+    },
+    "compass_angle": 331.51648783684,
+    "captured_at": 1431680304464,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "553985726899272": {
+    "file": "mly_553985726899272.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.22597711525,
+        39.361736866185
+      ]
+    },
+    "compass_angle": 363.24064016342,
+    "captured_at": 1684576054785,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "1255475724932717": {
+    "file": "mly_1255475724932717.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226127966284,
+        39.362455736483
+      ]
+    },
+    "compass_angle": 187.89138555527,
+    "captured_at": 1431680171908,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "199234808510601": {
+    "file": "mly_199234808510601.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226084223582,
+        39.362637593859
+      ]
+    },
+    "compass_angle": 212.67547392845,
+    "captured_at": 1431680156679,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "199907708616020": {
+    "file": "mly_199907708616020.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226077260796,
+        39.362473495374
+      ]
+    },
+    "compass_angle": 338.22778916359,
+    "captured_at": 1431680311062,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "260994453165669": {
+    "file": "mly_260994453165669.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225936960603,
+        39.362145513307
+      ]
+    },
+    "compass_angle": 320.24067592621,
+    "captured_at": 1684576108220,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "247568180438989": {
+    "file": "mly_247568180438989.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.226138291347,
+        39.36243470156
+      ]
+    },
+    "compass_angle": 190.77526664734,
+    "captured_at": 1431680174067,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  },
+  "2012851549059684": {
+    "file": "mly_2012851549059684.jpg",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        16.225905051694,
+        39.362191860311
+      ]
+    },
+    "compass_angle": 325.24067401886,
+    "captured_at": 1684576113272,
+    "is_pano": false,
+    "license": "CC BY-SA 4.0 (Mapillary)"
+  }
+}

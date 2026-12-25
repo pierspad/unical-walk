@@ -148,12 +148,33 @@ def generate_textures(tex_dir: pathlib.Path) -> dict[str, dict]:
     pave_base = np.array([0.72, 0.70, 0.66], dtype=np.float32)
     make_set("paving", pave_base[None, None, :] * (0.90 + 0.12 * n_p[:, :, None] - 0.14 * grout[:, :, None]), np.clip(0.72 + 0.18 * (1.0 - n_p) + 0.08 * grout, 0.52, 0.96), n_p * 0.35 - grout * 0.25, strength=2.2)
 
-    grate_y = ((yy % 16) < 4).astype(np.float32)
-    grate_x = ((xx % 32) < 4).astype(np.float32)
-    grate_bar = np.clip(grate_y + grate_x, 0.0, 1.0)
-    grate_albedo = (np.array([0.28, 0.30, 0.33], dtype=np.float32)[None, None, :] * (1.0 - grate_bar[:, :, None])
-                    + np.array([0.56, 0.58, 0.60], dtype=np.float32)[None, None, :] * grate_bar[:, :, None])
-    make_set("bridge_grate", grate_albedo, 0.45 + 0.25 * (1.0 - grate_bar), grate_bar * 0.7, strength=4.0, metallic=0.65)
+    # Bridge metal grate texture (matched to Mapillary mly_625806582802185.jpg transverse ribs + longitudinal seams!)
+    grate_y = ((yy % 12) < 4).astype(np.float32)
+    grate_x = ((xx % 64) < 3).astype(np.float32)
+    grate_seam = ((yy % 128) < 5).astype(np.float32)
+    grate_bar = np.clip(grate_y * 0.85 + grate_x + grate_seam, 0.0, 1.0)
+    grate_albedo = (np.array([0.24, 0.26, 0.29], dtype=np.float32)[None, None, :] * (1.0 - grate_bar[:, :, None])
+                    + np.array([0.58, 0.60, 0.63], dtype=np.float32)[None, None, :] * grate_bar[:, :, None])
+    make_set("bridge_grate", grate_albedo, 0.40 + 0.28 * (1.0 - grate_bar), grate_bar * 0.78, strength=4.2, metallic=0.72)
+
+    # Real Ponte Bucci white grid-mesh parapet infill (mly_625806582802185.jpg)
+    pm_grid = (((yy % 32) < 6) | ((xx % 32) < 6)).astype(np.float32)
+    pm_albedo = (np.array([0.86, 0.87, 0.88], dtype=np.float32)[None, None, :] * pm_grid[:, :, None]
+                 + np.array([0.58, 0.61, 0.63], dtype=np.float32)[None, None, :] * (1.0 - pm_grid[:, :, None]))
+    make_set("parapet_mesh", pm_albedo, 0.50 + 0.25 * (1.0 - pm_grid), pm_grid * 0.65, strength=3.2, metallic=0.25)
+
+    # Real glazed skybridge curtain wall (mly_625806582802185.jpg & mly_1314088775882531.jpg)
+    sg_mullion = (((yy % 96) < 6) | ((xx % 64) < 5)).astype(np.float32)
+    sg_glass = np.array([0.22, 0.30, 0.34], dtype=np.float32)[None, None, :] * (0.88 + 0.24 * _tileable_noise(rng, s, 3, 8)[:, :, None])
+    sg_frame = np.array([0.11, 0.13, 0.16], dtype=np.float32)[None, None, :]
+    sg_albedo = sg_glass * (1.0 - sg_mullion[:, :, None]) + sg_frame * sg_mullion[:, :, None]
+    make_set("skybridge_glass", sg_albedo, 0.08 + 0.38 * sg_mullion, sg_mullion * 0.5, strength=2.4, metallic=0.68)
+
+    # Pink/terracotta sidewalk paving beside asphalt (mly_1314088775882531.jpg)
+    sw_tile = (((yy % 64) < 3) | ((xx % 64) < 3)).astype(np.float32)
+    sw_n = _tileable_noise(rng, s, 4, 8)
+    sw_base = np.array([0.74, 0.60, 0.58], dtype=np.float32)
+    make_set("sidewalk_pink", sw_base[None, None, :] * (0.88 + 0.18 * sw_n[:, :, None] - 0.16 * sw_tile[:, :, None]), np.clip(0.74 + 0.16 * (1.0 - sw_n), 0.55, 0.94), sw_n * 0.4 - sw_tile * 0.3, strength=2.6)
 
     # 7. Asphalt
     n_a1 = _tileable_noise(rng, s, 4, 6)
@@ -294,6 +315,9 @@ def build_material_library(tex_dir: pathlib.Path) -> dict[str, bpy.types.Materia
         "steel_dark": _make_pbr_mat("Mat_SteelDark", sets["steel_dark"]),
         "paving": _make_pbr_mat("Mat_Paving", sets["paving"]),
         "bridge_grate": _make_pbr_mat("Mat_BridgeGrate", sets["bridge_grate"]),
+        "parapet_mesh": _make_pbr_mat("Mat_ParapetMesh", sets["parapet_mesh"]),
+        "skybridge_glass": _make_pbr_mat("Mat_SkybridgeGlass", sets["skybridge_glass"]),
+        "sidewalk_pink": _make_pbr_mat("Mat_SidewalkPink", sets["sidewalk_pink"]),
         "asphalt": _make_pbr_mat("Mat_Asphalt", sets["asphalt"]),
         "grass": _make_pbr_mat("Mat_Grass", sets["grass"]),
         "grass_park": _make_pbr_mat("Mat_GrassPark", sets["grass"], tint=(0.86, 1.0, 0.80)),

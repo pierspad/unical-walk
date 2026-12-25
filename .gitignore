@@ -1,3 +1,6 @@
+# Mapillary downloaded JPGs (12MB+ reproducible via tools/fetch_open_photos.py + .env)
+reference/photos/open_mapillary/*.jpg
+
 # Secrets (never commit!)
 .env
 .env.*

@@ -83,15 +83,18 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
         mats["bridge_grate"],     # 1 metallic pedestrian grate spans
         mats["asphalt"],          # 2 lower vehicular deck
         mats["concrete"],         # 3 concrete piers & structural slab
-        mats["cubo_terracotta"],  # 4 low brick-red parapet walls
-        mats["steel_silver"],     # 5 galvanized railings & multi-lamp masts
-        mats["steel_dark"],       # 6 lower diagonal steel trusses
-        mats["lamp_globe"],       # 7 floodlight / globe lamps
+        mats["cubo_terracotta"],  # 4 low brick-red masonry walls / approach parapets
+        mats["steel_silver"],     # 5 galvanized guardrail W-beam & multi-lamp masts
+        mats["steel_dark"],       # 6 dark steel posts, top rail & lower trusses
+        mats["lamp_globe"],       # 7 floodlight / walkway LED fixtures
         mats["wood_bench"],       # 8 dark green campus benches
         mats["flag_red"],         # 9
         mats["flag_blue"],        # 10
         mats["flag_green"],       # 11
         mats["flag_gold"],        # 12
+        mats["parapet_mesh"],     # 13 real white grid-mesh parapet infill!
+        mats["skybridge_glass"],  # 14 real glazed steel curtain-wall skybridges!
+        mats["sidewalk_pink"],    # 15 pink/terracotta sidewalks beside asphalt
     ]
 
     bm = bmesh.new()
@@ -111,16 +114,31 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
 
         _add_oriented_box(bm, mid - up * (deck_thick * 0.5), fwd3, right, up, width, seg_len + 0.05, deck_thick, 3)
 
-        deck_mat = 1 if (i % 5 in (2, 3)) else 0
-        _add_oriented_box(bm, mid + up * 0.03, fwd3, right, up, width - 0.9, seg_len + 0.04, 0.06, deck_mat)
+        # Authentic Ponte Pietro Bucci deck: alternating concrete+pink-sidewalks & galvanized steel grating
+        is_grate = (i % 5 in (2, 3))
+        if is_grate:
+            _add_oriented_box(bm, mid + up * 0.03, fwd3, right, up, width - 0.9, seg_len + 0.04, 0.06, 1)
+        else:
+            _add_oriented_box(bm, mid + up * 0.03, fwd3, right, up, width - 3.0, seg_len + 0.04, 0.06, 0)
+            for side in (-1.0, 1.0):
+                _add_oriented_box(bm, mid + right * (side * (half_w - 0.95)) + up * 0.045, fwd3, right, up, 1.35, seg_len + 0.04, 0.09, 15)
 
+        # REAL Mapillary railing system (mly_625806582802185.jpg):
+        # white grid-mesh panels, dark steel posts + top cap rail, inner silver W-beam guardrail, low LED strip lamps!
         for side in (-1.0, 1.0):
-            edge_off = right * (side * (half_w - 0.24))
-            _add_oriented_box(bm, mid + edge_off + up * 0.36, fwd3, right, up, 0.48, seg_len + 0.05, 0.72, 4)
-            r0 = c0 + edge_off + up * 1.12
-            r1 = c1 + edge_off + up * 1.12
-            _add_box_between(bm, r0, r1, 0.07, 0.07, 5)
-            _add_box_between(bm, c0 + edge_off + up * 0.70, r0, 0.06, 0.06, 5)
+            edge_off = right * (side * (half_w - 0.22))
+            # White grid-mesh parapet panel
+            _add_oriented_box(bm, mid + edge_off + up * 0.54, fwd3, right, up, 0.14, seg_len + 0.04, 0.92, 13)
+            # Dark steel top cap rail & vertical posts
+            _add_box_between(bm, c0 + edge_off + up * 1.04, c1 + edge_off + up * 1.04, 0.14, 0.10, 6)
+            _add_box_between(bm, c0 + edge_off, c0 + edge_off + up * 1.08, 0.12, 0.12, 6)
+            # Inner galvanized highway W-beam guardrail (exact Mapillary detail!)
+            w_off = right * (side * (half_w - 0.42))
+            _add_oriented_box(bm, mid + w_off + up * 0.44, fwd3, right, up, 0.12, seg_len + 0.04, 0.28, 5)
+            # Mounted low walkway LED fixture every segment midpoint
+            if i % 2 == 0:
+                l_off = right * (side * (half_w - 0.34))
+                _add_oriented_box(bm, mid + l_off + up * 0.80, fwd3, right, up, 0.14, 0.58, 0.12, 7)
 
         g_min = min(p0["ground_z"], p1["ground_z"])
         if mid.z - lower_drop > g_min + 0.6:
@@ -210,15 +228,23 @@ def build_ponte_bucci(bridge_data: dict, mats: dict, collection: bpy.types.Colle
                 off = right * (side * (width * (1.0 + u0 * 0.35) * 0.5 - 0.22))
                 _add_oriented_box(bm, midr + off + up * 0.36, fwd_r, right, up, 0.44, seg_l + 0.1, 0.72, 4)
 
-    # Signature light-concrete skybridges (passerelle) spanning between opposing Cubi over Ponte Bucci
-    # Positioned ~6.8 m above pedestrian deck so Omino walks cleanly underneath!
+    # ICONIC glazed steel curtain-wall skybridges spanning between opposing Cubi (mly_625806582802185.jpg!)
+    # Positioned ~6.4 m above pedestrian deck so Omino walks cleanly underneath!
     for i in range(8, len(profile) - 8, 12):
         p = profile[i]
-        sc = Vector((p["x"], p["y"], p["deck_z"] + 6.8))
+        sc = Vector((p["x"], p["y"], p["deck_z"] + 6.4))
         span_w = width + 18.0
-        _add_oriented_box(bm, sc, axis, right, up, span_w, 8.2, 3.6, 3)
-        _add_oriented_box(bm, sc + up * 1.9, axis, right, up, span_w + 0.3, 8.5, 0.32, 4)
-        _add_oriented_box(bm, sc - up * 1.9, axis, right, up, span_w + 0.3, 8.5, 0.32, 6)
+        # Glazed main body
+        _add_oriented_box(bm, sc, axis, right, up, span_w, 8.2, 3.8, 14)
+        # Dark steel lower fascia girder & white soffit underside
+        _add_oriented_box(bm, sc - up * 2.05, axis, right, up, span_w + 0.4, 8.5, 0.62, 6)
+        _add_oriented_box(bm, sc - up * 2.38, axis, right, up, span_w + 0.2, 8.3, 0.14, 3)
+        # Top dark steel roof trim
+        _add_oriented_box(bm, sc + up * 2.02, axis, right, up, span_w + 0.4, 8.4, 0.32, 6)
+        # Crisp white corner stair/elevator abutment core on alternating side
+        a_side = 1.0 if (i // 12) % 2 == 0 else -1.0
+        abut_c = Vector((p["x"], p["y"], p["deck_z"] + 4.4)) + right * (a_side * (half_w + 3.2))
+        _add_oriented_box(bm, abut_c, axis, right, up, 5.2, 7.6, 8.8, 3)
 
     # Real Anfiteatro UniCal (open-air semicircular stage + green bench terraces from photos 12 & 13)
     anfi = bridge_data.get("anfiteatro")

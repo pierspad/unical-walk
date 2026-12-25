@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+# Skip if caller explicitly requests it (e.g. SKIP_BUILD_HOOK=1 git push)
+if [[ "${SKIP_BUILD_HOOK:-0}" == "1" ]]; then
+  exit 0
+fi
+
+# Check whether geometry/config/processing changed since origin/main
+BASE_REF="origin/main"
+if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+  exit 0
+fi
+
+CHANGED="$(git diff --name-only "$BASE_REF"...HEAD || true)"
+if echo "$CHANGED" | grep -qE '^(blender/|config/|tools/process_data\.py)'; then
+  echo "[pre-push] Geometry/config changed — verifying Web GLB & QA locally before push..."
+  if ! echo "$CHANGED" | grep -q '^web/public/models/unical_campus\.glb$'; then
+    echo "[pre-push] Rebuilding Web GLB so GitHub Actions stays fast and deploys fresh assets..."
+    .venv/bin/python3 tools/build_all.py --skip-fetch --no-render
+    echo "[pre-push] Rebuild finished! Please commit updated web/public/models/unical_campus.glb and manifest.json, then push again."
+    exit 1
+  fi
+  .venv/bin/python3 tools/validate_assets.py
+  (cd web && npm run build)
+fi

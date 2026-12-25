@@ -24,8 +24,9 @@ Interactive, metric-accurate 3D **Università della Calabria** campus (Ponte Pie
 ## Quick Start
 
 ```bash
-./start.sh                 # launch web viewer (http://localhost:5173)
-./start.sh --rebuild       # rebuild OSM/DEM + Blender + GLBs + QA + serve
+./0_start.sh                 # launch web viewer (http://localhost:5173)
+./0_start.sh --rebuild       # rebuild OSM/DEM + Blender + GLBs + QA + serve
+./tools/install_hooks.sh     # optional: enable pre-push QA/GLB check
 ```
 
 Controls: **`[1]`** Walk (click-to-walk / `WASD` / `V` 1st-3rd person) · **`[2]`** Drive car (`WASD` / `Space` handbrake) · **`[3]`** Orbit · click the 3D minimap to teleport.

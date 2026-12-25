@@ -428,6 +428,23 @@ def main() -> int:
         dlen = math.hypot(dx, dy) or 1.0
         car_heading_b = (dx / dlen, dy / dlen)
 
+    # Export compact building AABB colliders (Unity/Web Y-up XZ boxes) so Omino & Car don't ghost through Cubi!
+    colliders = []
+    for b in buildings:
+        fp = b.get("footprint", [])
+        if len(fp) < 3:
+            continue
+        xs_b = [float(p[0]) for p in fp]
+        zs_b = [float(-p[1]) for p in fp]  # Blender +Y -> glTF -Z
+        colliders.append([
+            round(min(xs_b), 1),
+            round(min(zs_b), 1),
+            round(max(xs_b), 1),
+            round(max(zs_b), 1),
+            round(float(b["base_z"]) - 2.0, 1),
+            round(float(b["top_z"]), 1),
+        ])
+
     manifest = {
         "name": cfg["name"],
         "version": cfg["version"],
@@ -436,6 +453,7 @@ def main() -> int:
         "ref_elevation_m": terrain["ref_elevation_m"],
         "bridge_length_m": bridge["length_m"],
         "sun": cfg["sun"],
+        "colliders": colliders,
         "spawns": {
             "omino": {
                 "pos": blender_to_gltf((p_south["x"], p_south["y"], p_south["deck_z"] + 0.15)),
