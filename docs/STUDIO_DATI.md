@@ -25,23 +25,22 @@ L'edificio 3D esiste già da **OpenStreetMap + LiDAR MASE 1×1 m**: **non devi r
 1. **Cattura guidata (`Acquisisci 8 viste`):** chiede il permesso di condivisione scheda **una sola volta**, naviga la stessa scheda Google Earth sulle direzioni mancanti (attendendo `7 s` e verificando che la schermata sia realmente cambiata), salva immagini **JPEG** leggere **solo in locale** (mai su GitHub), **chiude automaticamente la scheda Earth** riportandoti su Studio Dati e apre la **`Galleria (k/8)`**.
    - **Menu `⋯`** (in alto a destra): racchiude stato *Scheda collegata / Scollega*, *Riacquisisci questa vista*, *Attesa 7 s*, *Apri in Google Earth*, *Carica foto da file* ed *Elimina questa foto*.
    - I link Earth sono solo riferimento visivo manuale (consulta i [termini di utilizzo](https://www.google.com/help/terms_maps-earth/)).
-2. **Calibra muro (`Calibra muro`):** scegli dalla sagometta il lato rivolto verso di te, controlla l'altezza **`H`** e clicca i **4 angoli della PARETE VERTICALE (non il tetto!)** in ordine:
-   `1` basso-sinistra (a terra) → `2` basso-destra (a terra) → `3` alto-destra (tetto) → `4` alto-sinistra (tetto).
-   Una griglia gialla tratteggiata `4×3` ti aiuta a verificare visivamente che il piano sia verticale.
-3. **Disegna sulla parete:**
-   - **Porta** / **Finestra**: trascina sulla parete — il rettangolo si adatta automaticamente alla **prospettiva a 4 angoli** della parete calibrata. Puoi trascinare qualunque angolo per rifinirlo.
+2. **Predizioni 3D automatiche (`Tetto`, `Parete 1..N`) e conferma progressiva:**
+   - Appena apri una foto, lo Studio proietta automaticamente dal modello OSM + LiDAR le aree semitrasparenti colorate (**`~ Tetto`** in oro, **`~ Parete 1..N`** in terracotta) con bordo tratteggiato.
+   - Con lo strumento **`Sposta`** (default) trascini i singoli angoli per adattarli alla foto, oppure trascini dentro l'area per spostarla interamente; il campo **`Nome / Tag`** rinomina subito l'area selezionata.
+   - Con **`+ Area`** disegni poligoni personalizzati con nome libero (es. *Passerella*, *Terrazza* — doppio clic, clic sul primo punto o `Invio` per chiudere).
+   - Clicca **`✓ Conferma e prossima →`**: segna tutte le aree di questa foto come confermate (**bordo solido `✓`**), affina il modello 3D locale (`model3d`: traslazione, altezza, offset camera e FOV) usando tutte le viste confermate, ricalcola le predizioni sulle foto successive e passa automaticamente alla prossima vista!
+3. **Disegna dettagli sulla parete:**
+   - **Porta** / **Finestra**: si agganciano automaticamente alla `Parete` su cui inizi a trascinare e creano **quadrilateri a 4 angoli in prospettiva** trascinabili.
    - **Scala** / **Rampa**: due clic di profilo dal basso verso l'alto (larghezza default `1,4 m`).
-   - **Volume**: due clic lungo il bordo superiore (es. passerella o corpo sporgente) con profondità regolabile.
+   - **Volume**: due clic lungo il bordo superiore con profondità regolabile.
    - **Linea**: due clic su uno spigolo o bordo (`Maiusc` aggancia a `45°`).
-   - **Tag**: etichetta opzionale applicata ai prossimi elementi disegnati.
-   - **Guide ciano multi-vista**: gli elementi già tracciati su un'altra angolazione dello stesso lato compaiono tratteggiati in ciano sulle nuove viste calibrate.
+   - **Guide ciano multi-vista**: gli elementi già tracciati su un'altra angolazione dello stesso lato compaiono tratteggiati in ciano.
 4. **Correggere ed eliminare:**
-   - Trascina qualunque angolo `1–4`, vertice di porta/finestra o estremo di linea direttamente sul canvas.
-   - **Tasto destro** (o strumento **Gomma**) elimina subito l'elemento sotto il cursore (inclusa la calibrazione parete).
-   - **`Ctrl+Z`** (o pulsante **`↶`**) annulla fino a 30 azioni nella vista attiva.
+   - **Tasto destro** elimina qualsiasi area, porta, finestra, linea o calibrazione sotto il cursore.
+   - **`Ctrl+Z`** (o **`↶`**) annulla fino a 30 azioni nella vista attiva.
 5. **Menu `⚙ Opzioni` e `Vedi in 3D`:**
-   - **`Includi nel 3D pubblico (verificata)`**: quando attiva, promuove i tracciati di quella vista dal livello *bozza* al viewer pubblico.
-   - **Quota da base** / **Arretramento**: per facciate interne parallele o rientranze.
+   - Contiene la sagometta manuale, `Calibra muro manuale`, **`Ricalcola predizioni 3D`**, **`Includi nel 3D pubblico`**, `Quota da base` e `Arretramento`.
    - **`Vedi in 3D`**: apre subito l'anteprima 3D privata con bozze incluse e pulsante *Esporta rilievi 3D · GLB*.
 
 ## Strumenti locali, ricerca e condivisione

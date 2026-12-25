@@ -309,6 +309,9 @@
         </div>
 
         <div class="tb-group">
+          <button id="confirm-next" class="icon-btn approve hidden" type="button" title="Conferma tutti i punti di questa foto, affina le predizioni 3D e passa alla prossima vista">
+            <span>✓ Conferma e prossima →</span>
+          </button>
           <button id="capture-all" class="icon-btn primary" type="button" title="Acquisisce tutte le viste mancanti da Google Earth e poi chiude la scheda Earth">
             <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
             <span id="capture-all-label">Acquisisci 8 viste</span>
@@ -349,12 +352,15 @@
       </div>
 
       <div class="workbar" id="align-bar">
-        <svg id="footprint" viewBox="0 0 96 64" aria-label="Sagoma con nord in alto"></svg>
-        <select id="wall" aria-label="Lato della facciata"></select>
-        <label title="Altezza della parete (da LiDAR o tua stima)">H <input type="number" min=".5" max="150" step=".1" id="wall-height"> m</label>
-        <button id="register" type="button" title="Segna i 4 angoli della parete VERTICALE (non del tetto)">Calibra muro</button>
-        <div class="tb-sep"></div>
         <div class="segmented compact">
+          <button class="seg-btn active" data-ttool="select" type="button" title="Seleziona, sposta, rinomina o trascina angoli (tasto destro elimina)">
+            <svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 1.5L10.5 20 5 3z"/></svg>
+            <span>Sposta</span>
+          </button>
+          <button class="seg-btn" data-ttool="poly" type="button" title="Disegna un'area poligonale personalizzata (doppio clic per chiudere)">
+            <svg viewBox="0 0 24 24"><polygon points="12 3 21 9 18 20 6 20 3 9"/></svg>
+            <span>+ Area</span>
+          </button>
           <button class="seg-btn" data-ttool="door" type="button" title="Porta sulla parete (si adatta alla prospettiva)">
             <svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="1"/><circle cx="15" cy="12" r="0.9"/></svg>
             <span>Porta</span>
@@ -375,24 +381,29 @@
             <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
             <span>Volume</span>
           </button>
-          <button class="seg-btn active" data-ttool="line" type="button" title="Linea o spigolo">
+          <button class="seg-btn" data-ttool="line" type="button" title="Linea o spigolo">
             <svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>
             <span>Linea</span>
           </button>
-          <button class="seg-btn" data-ttool="erase" type="button" title="Clicca (o usa tasto destro) per eliminare">
-            <svg viewBox="0 0 24 24"><path d="M18 19H8l-5-5a2 2 0 0 1 0-2.8l7.6-7.6a2 2 0 0 1 2.8 0l6 6a2 2 0 0 1 0 2.8L13 19"/><path d="M9.5 7.5l7 7"/></svg>
-            <span>Gomma</span>
-          </button>
         </div>
         <button id="tracer-undo" class="icon-btn compact-btn" type="button" disabled title="Annulla ultima azione (Ctrl+Z)">↶</button>
-        <input id="trace-label" class="field-inline" type="text" placeholder="Tag…" maxlength="50" title="Etichetta opzionale (es. passerella, ingresso A)" />
+        <input id="trace-label" class="field-inline" type="text" placeholder="Nome / Tag…" maxlength="50" title="Rinomina l'area selezionata o assegna un tag al prossimo elemento" />
         <details id="interior" class="more-menu"><summary>⚙ Opzioni</summary>
-          <div class="menu-popover">
+          <div class="menu-popover menu-wide">
+            <div class="menu-wall-row">
+              <svg id="footprint" viewBox="0 0 96 64" aria-label="Sagoma con nord in alto"></svg>
+              <div class="menu-wall-fields">
+                <select id="wall" aria-label="Lato della facciata"></select>
+                <label class="menu-field"><span>Altezza (m)</span><input type="number" min=".5" max="150" step=".1" id="wall-height"></label>
+              </div>
+            </div>
+            <button id="register" class="icon-btn full" type="button" title="Segna manualmente i 4 angoli di una parete verticale">Calibra muro manuale</button>
+            <button id="reset-predictions" class="icon-btn full" type="button" title="Rigenera Tetto e Pareti predette dal modello 3D">Ricalcola predizioni 3D</button>
+            <div class="menu-sep"></div>
             <label class="menu-row" title="Quando attiva, questi elementi entrano anche nel modello 3D pubblico">
               <input id="checked-wall" type="checkbox">
-              <span>Includi nel 3D pubblico (verificata)</span>
+              <span>Includi nel 3D pubblico</span>
             </label>
-            <div class="menu-sep"></div>
             <label class="menu-field"><span>Quota da base (m)</span><input type="number" step=".1" value="0" min="-10" max="100" id="floor"></label>
             <label class="menu-field"><span>Arretramento (m)</span><input type="number" step=".1" value="0" min="0" max="100" id="inset"></label>
           </div>
@@ -411,16 +422,6 @@
           <label>Larghezza m <input id="run-width" type="number" min=".6" max="6" step=".1" placeholder="1.4"></label>
           <label id="count-wrap">Gradini <input id="steps" type="number" min="1" max="100" placeholder="Auto"></label>
         </div>
-      </div>
-      <div class="trace-help">
-        <strong id="source-name"></strong>
-        <span id="tool-help"></span>
-        <details><summary>? Come funziona</summary>
-          L’edificio 3D esiste già da OSM + LiDAR: <strong>non devi ricalcare il tetto</strong>.
-          1) Clicca <strong>Calibra muro</strong> e segna i 4 angoli della <strong>parete verticale</strong> (1 basso-sx a terra → 2 basso-dx a terra → 3 alto-dx tetto → 4 alto-sx tetto).
-          2) Disegna <strong>Porte, Finestre, Scale, Rampe o Volumi</strong> su quella parete: si inclinano da soli seguendo la prospettiva.
-          Trascina qualunque angolo/punto per rifinirlo · <strong>tasto destro</strong> elimina · <strong>Ctrl+Z</strong> annulla.
-        </details>
       </div>
       <dialog id="preview">
         <form method="dialog">

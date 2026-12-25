@@ -34,11 +34,14 @@ Documento pubblico e **privo di dati sensibili** pensato per dare continuità ra
   - `notes` (string)
   - `views.<DIR>` (`N|NE|E|SE|S|SW|W|NW`):
     - `photo` (string, **sempre rimosso** da `tools/build_survey_data.py` quando genera `web/public/survey/survey_data.json`)
+    - `confirmed` (bool) — **solo se `hasPhoto` è vero** la vista viene segnata verde
     - `source` (`tab|file|mapillary_cc_by_sa`), `pose`
+    - `regions`: `[{ id, kind: "roof"|"wall"|"custom", side?, label, pts: [[x,y],...], confirmed: bool, predicted: bool }]`
     - `registration`: `{ corners: [[x,y]×4], side: int, height: float, floor: float, inset: float, status: "draft"|"checked" }`
     - `lines`: `[{ kind: "edge"|"volume"|"stair"|"ramp", p0, p1, label?, depth?, finish?, width?, steps? }]`
     - `doors`: `[{ quad?: [[x,y]×4], x0, y0, x1, y1, room?, label?, type?, panic?, access? }]`
     - `windows`: `[{ quad?: [[x,y]×4], x0, y0, x1, y1, label? }]`
+  - `model3d` (object|null): `{ dx, dy, dz, dh, ox, oy, fovScale }` affinato automaticamente da `web/src/projection3d.js` man mano che l'utente conferma più viste
 - `surfaces`: `[{ kind: "sidewalk"|"asphalt"|"parking"|"paving"|"grass"|"walkway"|"structure", label?, height_m?, points: [[lon,lat],...], status: "draft"|"checked", source: "manual" }]`
 
 ### Build, test e QA
@@ -55,7 +58,7 @@ cd web && npm run build && npm test
 
 ## 3. Cosa è stato appena completato
 - **Viewer 3D:** minimappa 2D vettoriale DPR-aware da `campus_map.json` (colori 3D, cono FOV, anti-overlap etichette), Orbita "palla libera" (`WASD`, `Spazio`/`E` sali, `C`/`Q` scendi, `Shift` veloce), fix Z-fighting (`polygonOffset` + `camera.near` dinamico), comandi `<kbd>` leggibili, code-splitting Vite (`manualChunks`).
-- **Studio Dati (`survey.html`):** layer `LiDAR` con legenda e override manuali (`Tipologia`, `Altezza`, `Ignora LiDAR`), `Forme` rialzate (`+0.15 m` con cordoli 3D), metriche edificio copiabili con 1 clic, `Open in` con icone monocromatiche, **cattura guidata `Acquisisci 8 viste`** (permesso unico, `earthWin.location.href` anti-popup, verifica diff `32×32` anti-duplicati, JPEG q=0.92, chiusura automatica scheda Earth, Galleria 4×2), UI semplificata (`⋯` e `⚙ Opzioni`), **porte e finestre a 4 angoli prospettici**, griglia verticale `4×3`, guide ciano multi-vista (`unrectify`), trascinamento maniglie, tasto destro elimina, `Ctrl+Z` undo, badge `Foto 2D (non 360°)` in revisione foto.
+- **Studio Dati (`survey.html`):** layer `LiDAR` con legenda e override manuali (`Tipologia`, `Altezza`, `Ignora LiDAR`), `Forme` rialzate (`+0.15 m` con cordoli 3D), metriche edificio copiabili con 1 clic, `Open in` con icone monocromatiche, **cattura guidata `Acquisisci 8 viste`** (permesso unico, `earthWin.location.href` anti-popup, verifica diff `32×32` anti-duplicati, JPEG q=0.92, chiusura automatica scheda Earth, Galleria 4×2), UI semplificata (`⋯` e `⚙ Opzioni`, barra help rimossa), **predizioni 3D colorate e rinominabili (`projection3d.js`: `Tetto`, `Parete 1..N`, `+ Area`) con solver multi-vista progressivo e `✓ Conferma e prossima →`**, strumento `Sposta` default, **porte e finestre a 4 angoli prospettici con selezione parete intelligente**, guide ciano multi-vista (`unrectify`), trascinamento maniglie/poligoni, tasto destro elimina, `Ctrl+Z` undo, fix pallino verde stantio su viste senza foto + cache-busting `/api/photo/`, badge `Foto 2D (non 360°)` in revisione foto.
 - **Pipeline / Docs:** `README.md` (CTA più larga senza sottotitolo, link rapidi, Credits riga per riga), `docs/STUDIO_DATI.md`, `docs/VIEWER_AND_DATA_TOOLS.md`, questo `docs/PROJECT_STATE.md`.
 
 ---

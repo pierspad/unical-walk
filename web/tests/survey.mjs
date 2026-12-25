@@ -90,10 +90,21 @@ try {
   await upload();
   await page.click('#preview [value="save"]');
   await page.waitForSelector("#tracer-empty.hidden",{state:"attached"});
+  // Confirm predicted 3D surfaces and verify model3d refinement + confirmed status persisted
+  await page.waitForSelector("#confirm-next:not(.hidden)");
+  await page.click("#confirm-next");
+  await page.waitForFunction(() => {
+    const rec = JSON.parse(localStorage.unical_studio_annotations || "{}").buildings?.w1279361641;
+    return rec?.views?.NE?.confirmed === true && Boolean(rec?.model3d);
+  });
+  await page.click('[data-swdir="NE"]');
+  await page.waitForSelector("#tracer-empty.hidden",{state:"attached"});
+  await page.evaluate(() => { document.querySelector("#interior").open = true; });
   await page.click("#register");
   const rect=await page.locator("#tracer-canvas").boundingBox();
   const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
   for (const [dx,dy] of [[-300,200],[300,200],[300,-200],[-300,-200]]) await page.mouse.click(x+dx,y+dy);
+  await page.click('[data-ttool="line"]');
   await page.mouse.click(450,400);
   await page.mouse.click(550,400);
   assert.match(await page.textContent("#alignment"),/1 elementi 3D/);
@@ -114,8 +125,11 @@ try {
   page.once("dialog", d=>d.accept());
   await page.click("#remove-view");
   await page.waitForSelector("#tracer-empty");
+  // Verify removed photo does NOT leave the direction badge marked green/completed
+  assert.equal(await page.locator('[data-swdir="NE"].traced').count(), 0);
   const v = await page.evaluate(()=>JSON.parse(localStorage.unical_studio_annotations).buildings.w1279361641.views.NE);
   assert.equal(v.photo,undefined);
+  assert.equal(v.confirmed,false);
   assert.equal(v.lines.length,1);
   await page.click("#tracer-back");
   await page.click("#tool-surface");
