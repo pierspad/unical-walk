@@ -1,3 +1,10 @@
+## [1.4.1](https://github.com/pierspad/unical-walk/compare/v1.4.0...v1.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* lush multi-scale green grass, tidy Cubi foundations, doorway/foundation QA, and geo-video contributor docs ([5cc3464](https://github.com/pierspad/unical-walk/commit/5cc34647e449b41ea8fc3c5d745930dc5da59e9c))
+
 # [1.4.0](https://github.com/pierspad/unical-walk/compare/v1.3.0...v1.4.0) (2026-12-25)
 
 
