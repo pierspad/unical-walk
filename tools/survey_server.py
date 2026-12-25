@@ -22,6 +22,7 @@ import mimetypes
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import urllib.parse
 from datetime import datetime, timezone
@@ -735,6 +736,138 @@ class SurveyHandler(BaseHTTPRequestHandler):
                 "buildings": b_count,
                 "lines": l_count,
             })
+            return
+
+        if route == "/api/capture-earth-views":
+            bid = _clean_id(body.get("building_id", ""))
+            raw_views = body.get("views")
+            if not isinstance(raw_views, list) or not (1 <= len(raw_views) <= 8):
+                self._send_json({"ok": False, "error": "views must be a list of 1..8 items"}, status=400)
+                return
+            try:
+                delay_ms = max(0, min(15000, int(body.get("delay_ms", 2000))))
+            except Exception:
+                delay_ms = 2000
+
+            clean_views = []
+            for item in raw_views:
+                if not isinstance(item, dict):
+                    continue
+                direction = str(item.get("dir", "")).upper()
+                url = str(item.get("earth_url", ""))
+                if direction not in VALID_DIRS or not url.startswith("https://earth.google.com/web/@"):
+                    self._send_json({"ok": False, "error": f"invalid view entry for {direction}"}, status=400)
+                    return
+                clean_views.append({
+                    "dir": direction,
+                    "heading_deg": round(float(item.get("heading_deg", 0)), 1),
+                    "tilt_deg": round(float(item.get("tilt_deg", 60)), 1),
+                    "earth_url": url,
+                })
+
+            worker = ROOT / "web" / "tools" / "capture_earth.mjs"
+            if not worker.is_file():
+                self._send_json({"ok": False, "error": "capture_earth.mjs not found"}, status=500)
+                return
+
+            out_dir = PRIV_BUILDINGS_DIR / bid
+            profile_dir = PRIV_DIR / ".earth_profile"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            profile_dir.mkdir(parents=True, exist_ok=True)
+
+            job = {
+                "outDir": str(out_dir),
+                "profileDir": str(profile_dir),
+                "buildingId": bid,
+                "delayMs": delay_ms,
+                "views": clean_views,
+            }
+
+            try:
+                proc = subprocess.Popen(
+                    ["node", str(worker)],
+                    cwd=str(ROOT),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    bufsize=1,
+                )
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"failed to launch worker: {exc}"}, status=500)
+                return
+
+            self.send_response(200)
+            self._cors()
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+
+            captured = 0
+            worker_error = None
+            disconnected = False
+
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.write(json.dumps(job))
+                    proc.stdin.close()
+                if proc.stdout is not None:
+                    for raw_line in proc.stdout:
+                        line = raw_line.strip()
+                        if not line:
+                            continue
+                        try:
+                            ev = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if ev.get("event") == "captured" and ev.get("filename"):
+                            rel_path = str((out_dir / ev["filename"]).relative_to(ROOT)).replace("\\", "/")
+                            ev["path"] = rel_path
+                            captured += 1
+                        elif ev.get("event") == "error":
+                            worker_error = ev.get("error") or "capture failed"
+                        self.wfile.write((json.dumps(ev) + "\n").encode("utf-8"))
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                disconnected = True
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+            finally:
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=5)
+                    except Exception:
+                        pass
+
+            stderr_out = ""
+            if proc.stderr is not None:
+                try:
+                    stderr_out = proc.stderr.read().strip()
+                except Exception:
+                    pass
+
+            if captured > 0:
+                try:
+                    build_survey_data.main()
+                except Exception as exc:
+                    sys.stderr.write(f"[studio-api] build_survey_data error: {exc}\n")
+
+            if not disconnected:
+                try:
+                    if proc.returncode == 0 and not worker_error:
+                        final = {"event": "done", "ok": True, "captured": captured}
+                    else:
+                        msg = worker_error or stderr_out or f"worker exited with code {proc.returncode}"
+                        final = {"event": "error", "ok": False, "captured": captured, "error": msg[:400]}
+                    self.wfile.write((json.dumps(final) + "\n").encode("utf-8"))
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
             return
 
         if route == "/api/upload-building-view":

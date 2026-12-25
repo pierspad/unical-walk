@@ -38,8 +38,8 @@ export function openEarthTab(url) {
       // Fall through to window.open if reference became stale
     }
   }
-  // Do NOT pass noopener: reusing/navigating the named tab requires keeping the window handle.
-  earthWin = window.open(url, EARTH_TAB_NAME);
+  // Do NOT pass noopener: reusing/navigating the named popup requires keeping the window handle.
+  earthWin = window.open(url, EARTH_TAB_NAME, "popup=yes,width=1440,height=900");
   return earthWin;
 }
 
@@ -143,7 +143,7 @@ export async function captureTab(options = {}) {
     if (url) openEarthTab(url);
 
     const displayOptions = {
-      video: { displaySurface: "browser", width: { ideal: 2560 }, height: { ideal: 1440 } },
+      video: { displaySurface: "window", width: { ideal: 2560 }, height: { ideal: 1440 } },
       audio: false,
       selfBrowserSurface: "exclude",
       monitorTypeSurfaces: "exclude",
@@ -211,7 +211,6 @@ export async function captureTab(options = {}) {
   if (previousSignature && delayMs > 0 && signatureDiff(sig.luma, previousSignature) < 3.0) {
     for (let extra = 1; extra <= 8; extra++) {
       onCountdown?.("attesa cambio…");
-      if (extra === 3 && url) openEarthTab(url);
       await waitMs(1000, track);
       if (!activeVideo || !activeVideo.videoWidth) break;
       ctx.drawImage(activeVideo, 0, 0);

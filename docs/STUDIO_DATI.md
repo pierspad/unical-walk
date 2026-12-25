@@ -22,8 +22,8 @@ L'edificio 3D esiste già da **OpenStreetMap + LiDAR MASE 1×1 m**: **non devi r
 
 ### 2. Editor viste (cattura 8 viste e calibrazione parete)
 
-1. **Cattura guidata (`Acquisisci 8 viste`):** chiede il permesso di condivisione scheda **una sola volta**, naviga la stessa scheda Google Earth sulle direzioni mancanti (attendendo `7 s` e verificando che la schermata sia realmente cambiata), salva immagini **JPEG** leggere **solo in locale** (mai su GitHub), **chiude automaticamente la scheda Earth** riportandoti su Studio Dati e apre la **`Galleria (k/8)`**.
-   - **Menu `⋯`** (in alto a destra): racchiude stato *Scheda collegata / Scollega*, *Riacquisisci questa vista*, *Attesa 7 s*, *Apri in Google Earth*, *Carica foto da file* ed *Elimina questa foto*.
+1. **Cattura automatica (`Acquisisci 8 viste`):** in **locale** avvia **Chromium headless** in background (tramite `web/tools/capture_earth.mjs` e streaming NDJSON su `POST /api/capture-earth-views`), senza richiedere permessi di condivisione schermo né cambiare scheda; naviga sulle direzioni mancanti (attesa `2 s`, chiusura automatica dei popup promozionali Flutter), salva immagini **JPEG** leggere **solo in locale** (mai su GitHub, profilo persistente in `reference/photos_private/.earth_profile` escluso da Git) e apre la **`Galleria (k/8)`**. **Online** usa invece il fallback guidato su finestra popup dedicata (`displaySurface: "window"`).
+   - **Menu `⋯`** (in alto a destra): racchiude stato *Scheda collegata / Scollega* (solo modalità online), *Riacquisisci questa vista*, *Attesa 2 s*, *Apri in Google Earth*, *Carica foto da file* ed *Elimina questa foto*.
    - I link Earth sono solo riferimento visivo manuale (consulta i [termini di utilizzo](https://www.google.com/help/terms_maps-earth/)).
 2. **Predizioni 3D automatiche (`Tetto`, `Parete 1..N`) e conferma progressiva:**
    - Appena apri una foto, lo Studio proietta automaticamente dal modello OSM + LiDAR le aree semitrasparenti colorate (**`~ Tetto`** in oro, **`~ Parete 1..N`** in terracotta) con bordo tratteggiato.

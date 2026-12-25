@@ -1969,6 +1969,7 @@ confirmNextBtn?.addEventListener("click", async () => {
 let acquiring = false;
 let batchRunning = false;
 let batchCancel = false;
+let batchAbortController = null;
 const captureStatusEl = document.querySelector("#capture-status");
 const disconnectCaptureBtn = document.querySelector("#disconnect-capture");
 const captureTabLabel = document.querySelector("#capture-tab-label");
@@ -2006,9 +2007,90 @@ async function saveCapturedBlob(id, dir, pose, file, source) {
   persistLocal();
 }
 
+async function captureViaLocalBrowser(b, targets, delayMs, onLabel) {
+  batchAbortController = new AbortController();
+  let captured = 0;
+  const viewsPayload = targets.map((c) => {
+    const pose = computePose(b, c.dir, c.heading);
+    return {
+      dir: c.dir,
+      heading_deg: pose.heading_deg,
+      tilt_deg: pose.tilt_deg,
+      earth_url: pose.earth_url,
+    };
+  });
+
+  const res = await fetch(`${state.apiBase}/api/capture-earth-views`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      building_id: b.id,
+      delay_ms: delayMs,
+      views: viewsPayload,
+    }),
+    signal: batchAbortController.signal,
+  });
+
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      if (data?.error) msg = data.error;
+    } catch { /* ignore */ }
+    throw Error(msg);
+  }
+  if (!res.body) throw Error("Risposta di streaming non disponibile");
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (!line) continue;
+      let ev;
+      try { ev = JSON.parse(line); } catch { continue; }
+
+      if (ev.event === "progress") {
+        onLabel?.(`Stop (${ev.index}/${ev.total} · ${ev.dir})`);
+      } else if (ev.event === "captured" && ev.path) {
+        (state.localViews[b.id] ??= {})[ev.dir] = ev.path;
+        const t = targets.find((x) => x.dir === ev.dir);
+        const pose = t ? computePose(b, t.dir, t.heading) : computePose(b, ev.dir, 0);
+        ensureBuildingRecord(b.id).views[ev.dir] = {
+          photo: ev.path,
+          source: "earth_auto",
+          pose,
+          lines: [],
+          doors: [],
+          windows: [],
+        };
+        captured++;
+        persistLocal();
+        renderDirBar(b);
+        updateGalleryLabel(b);
+        onLabel?.(`Stop (${ev.index}/${ev.total} · ${ev.dir})`);
+        if (state.tracerOpen && state.selectedId === b.id && state.tracerDir === ev.dir) {
+          loadTracerImg(b.id, ev.dir, ev.path);
+        }
+      } else if (ev.event === "error") {
+        throw Error(ev.error || "Acquisizione automatica non riuscita");
+      }
+    }
+  }
+  return captured;
+}
+
 async function runBatchCapture() {
   if (batchRunning) {
     batchCancel = true;
+    batchAbortController?.abort();
     return;
   }
   if (acquiring || !state.tracerOpen) return;
@@ -2022,48 +2104,68 @@ async function runBatchCapture() {
   batchCancel = false;
   setGalleryOpen(false);
   closeTracerMenus();
-  const delayMs = byId("delay").checked ? 7000 : 0;
+  const delayMs = byId("delay").checked ? 2000 : 0;
   let captured = 0;
-  let lastSig = null;
+  let completedCleanly = false;
 
   try {
-    if (!hasActiveCaptureSession()) {
-      toast("Seleziona la scheda «Google Earth» (permesso richiesto una sola volta)", 4000);
-    }
-    for (let i = 0; i < targets.length; i++) {
-      if (batchCancel || !state.tracerOpen || state.selectedId !== b.id) break;
-      const c = targets[i];
-      const pose = computePose(b, c.dir, c.heading);
-      openTracer(b, pose);
-      if (captureAllLabel) captureAllLabel.textContent = `Stop (${i + 1}/${targets.length} · ${c.dir})`;
-      const blob = await captureTab({
-        url: pose.earth_url,
-        delayMs,
-        previousSignature: lastSig,
-        onCountdown: (s) => {
-          if (!captureAllLabel) return;
-          captureAllLabel.textContent = typeof s === "string"
-            ? `Stop (${i + 1}/${targets.length} · ${c.dir} · ${s})`
-            : `Stop (${i + 1}/${targets.length} · ${c.dir} · ${s} s)`;
-        },
+    if (state.localMode) {
+      toast("Acquisizione automatica avviata con Chromium in background…", 3500);
+      if (captureAllLabel) captureAllLabel.textContent = `Stop (0/${targets.length})`;
+      captured = await captureViaLocalBrowser(b, targets, delayMs, (label) => {
+        if (captureAllLabel) captureAllLabel.textContent = label;
       });
-      if (batchCancel || !state.tracerOpen || state.selectedId !== b.id) break;
-      if (!blob?.type.startsWith("image/")) continue;
-      lastSig = blob.frameSignature || lastSig;
-      await saveCapturedBlob(b.id, c.dir, pose, blob, "tab");
-      captured++;
-      renderDirBar(b);
-      updateGalleryLabel(b);
-    }
-    if (state.localMode && captured) await saveToRepo(true);
-    if (state.tracerOpen && state.selectedId === b.id && captured) {
-      toast(`Acquisite ${captured}/${targets.length} viste · scheda Earth chiusa`);
-      setGalleryOpen(true);
+      completedCleanly = !batchCancel;
+      if (captured) await saveToRepo(true);
+      if (state.tracerOpen && state.selectedId === b.id && captured) {
+        toast(`Acquisite ${captured}/${targets.length} viste da Google Earth`);
+        setGalleryOpen(true);
+      }
+    } else {
+      let lastSig = null;
+      if (!hasActiveCaptureSession()) {
+        toast("Seleziona la finestra popup «Google Earth» (permesso richiesto una sola volta)", 4000);
+      }
+      for (let i = 0; i < targets.length; i++) {
+        if (batchCancel || !state.tracerOpen || state.selectedId !== b.id) break;
+        const c = targets[i];
+        const pose = computePose(b, c.dir, c.heading);
+        openTracer(b, pose);
+        if (captureAllLabel) captureAllLabel.textContent = `Stop (${i + 1}/${targets.length} · ${c.dir})`;
+        const blob = await captureTab({
+          url: pose.earth_url,
+          delayMs,
+          previousSignature: lastSig,
+          onCountdown: (s) => {
+            if (!captureAllLabel) return;
+            captureAllLabel.textContent = typeof s === "string"
+              ? `Stop (${i + 1}/${targets.length} · ${c.dir} · ${s})`
+              : `Stop (${i + 1}/${targets.length} · ${c.dir} · ${s} s)`;
+          },
+        });
+        if (batchCancel || !state.tracerOpen || state.selectedId !== b.id) break;
+        if (!blob?.type.startsWith("image/")) continue;
+        lastSig = blob.frameSignature || lastSig;
+        await saveCapturedBlob(b.id, c.dir, pose, blob, "tab");
+        captured++;
+        renderDirBar(b);
+        updateGalleryLabel(b);
+      }
+      completedCleanly = !batchCancel;
+      if (state.tracerOpen && state.selectedId === b.id && captured) {
+        toast(`Acquisite ${captured}/${targets.length} viste · finestra Earth chiusa`);
+        setGalleryOpen(true);
+      }
     }
   } catch (err) {
-    toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message, 4500);
+    if (err.name === "AbortError") {
+      toast("Acquisizione interrotta");
+    } else {
+      toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message, 4500);
+    }
   } finally {
-    closeEarthTab();
+    if (!state.localMode && completedCleanly) closeEarthTab();
+    batchAbortController = null;
     batchRunning = false;
     batchCancel = false;
     if (captureAllLabel) captureAllLabel.textContent = "Acquisisci 8 viste";
@@ -2081,10 +2183,23 @@ async function ingestTracerImage(file, source = "file") {
       if (previous.linesN > 0 && !confirm("Sostituire la foto? Le linee e porte di questa vista verranno azzerate.")) {
         return;
       }
-      const delayMs = byId("delay").checked ? 7000 : 0;
+      const delayMs = byId("delay").checked ? 2000 : 0;
+      if (state.localMode) {
+        const activeMeta = COMPASS.find((c) => c.dir === dir) || { dir, heading: pose?.heading_deg || 0 };
+        if (captureTabLabel) captureTabLabel.textContent = `Acquisizione ${dir}…`;
+        toast(`Cattura automatica vista ${dir} in background…`, 3000);
+        const captured = await captureViaLocalBrowser(b, [activeMeta], delayMs, () => {
+          if (captureTabLabel) captureTabLabel.textContent = `Cattura ${dir}…`;
+        });
+        if (captured > 0) {
+          await saveToRepo(true);
+          toast(`Vista ${dir} acquisita · pronta per disegnare`);
+        }
+        return;
+      }
       const alreadyConnected = hasActiveCaptureSession();
       if (!alreadyConnected) {
-        toast("Seleziona la scheda «Google Earth» (permesso richiesto una sola volta)", 3500);
+        toast("Seleziona la finestra popup «Google Earth» (permesso richiesto una sola volta)", 3500);
       }
       if (captureTabLabel) captureTabLabel.textContent = delayMs ? `Attesa ${Math.ceil(delayMs / 1000)} s…` : "Acquisizione…";
       file = await captureTab({
@@ -2109,8 +2224,13 @@ async function ingestTracerImage(file, source = "file") {
       toast(state.localMode ? "Foto salvata in locale" : "Foto salvata solo in questo browser");
     }
   } catch (err) {
-    toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message);
+    if (err.name === "AbortError") {
+      toast("Acquisizione interrotta");
+    } else {
+      toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message);
+    }
   } finally {
+    batchAbortController = null;
     acquiring = false;
     if (captureTabLabel) captureTabLabel.textContent = "Riacquisisci questa vista";
     closeTracerMenus();

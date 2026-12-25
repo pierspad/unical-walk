@@ -31,7 +31,7 @@ try {
   // Test persistent 1-permission getDisplayMedia reuse with a synthetic browser stream.
   await openMoreMenu();
   assert.equal(await page.isChecked("#delay"), true);
-  assert.match(await page.textContent("label.delay"), /7\s*s/);
+  assert.match(await page.textContent("label.delay"), /2\s*s/);
   await page.uncheck("#delay");
   await page.evaluate(() => {
     window.gdmCalls = 0;
