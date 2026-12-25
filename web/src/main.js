@@ -28,6 +28,13 @@ const hudEl = document.querySelector("#hud");
 const toggleHudBtn = document.querySelector("#toggle-hud");
 const minimap = document.querySelector("#minimap");
 const mmCtx = minimap.getContext("2d");
+const mmZoomBtn = document.querySelector("#mm-zoom-btn");
+let mmZoomed = false;
+mmZoomBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  mmZoomed = !mmZoomed;
+  mmZoomBtn.textContent = mmZoomed ? "Intera" : "Zoom";
+});
 
 toggleHudBtn.addEventListener("click", () => {
   hudEl.classList.toggle("collapsed");
@@ -409,15 +416,28 @@ renderer.domElement.addEventListener("wheel", (e) => {
   }
 }, { passive: true });
 
-// --- Minimap (click to teleport like Pegman!) ---
-function worldToMap(x, z) {
+// --- Real 3D Top-Down Orthographic Minimap Camera (low-overhead scissor viewport!) ---
+const miniCam = new THREE.OrthographicCamera(-650, 650, 820, -820, 10, 1200);
+miniCam.up.set(0, 0, -1); // North-up
+
+function getMiniBounds() {
   const b = manifest?.terrain_bounds_gltf || { x_min: -650, x_max: 560, z_min: -820, z_max: 920 };
+  if (!mmZoomed) {
+    return b;
+  }
+  const p = mode === "car" ? carState.pos : ominoState.pos;
+  const r = 190;
+  return { x_min: p.x - r, x_max: p.x + r, z_min: p.z - r * (minimap.height / minimap.width), z_max: p.z + r * (minimap.height / minimap.width) };
+}
+
+function worldToMap(x, z) {
+  const b = getMiniBounds();
   const u = (x - b.x_min) / (b.x_max - b.x_min);
   const v = (z - b.z_min) / (b.z_max - b.z_min);
   return [u * minimap.width, v * minimap.height];
 }
 function mapToWorld(mx, my) {
-  const b = manifest?.terrain_bounds_gltf || { x_min: -650, x_max: 560, z_min: -820, z_max: 920 };
+  const b = getMiniBounds();
   const x = b.x_min + (mx / minimap.width) * (b.x_max - b.x_min);
   const z = b.z_min + (my / minimap.height) * (b.z_max - b.z_min);
   return [x, z];
@@ -439,33 +459,50 @@ minimap.addEventListener("click", (e) => {
   }
 });
 
-function drawMinimap() {
+function renderMinimap3D() {
+  const rect = minimap.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) return;
+
+  const b = getMiniBounds();
+  const cx = (b.x_min + b.x_max) * 0.5;
+  const cz = (b.z_min + b.z_max) * 0.5;
+  const halfW = (b.x_max - b.x_min) * 0.5;
+  const halfH = (b.z_max - b.z_min) * 0.5;
+  miniCam.left = -halfW;
+  miniCam.right = halfW;
+  miniCam.top = halfH;
+  miniCam.bottom = -halfH;
+  miniCam.position.set(cx, 520, cz);
+  miniCam.lookAt(cx, 0, cz);
+  miniCam.updateProjectionMatrix();
+
+  // Render live 3D campus straight behind the transparent minimap canvas!
+  const vpX = rect.left;
+  const vpY = window.innerHeight - rect.bottom;
+  const prevFog = scene.fog;
+  scene.fog = null;
+  renderer.setScissorTest(true);
+  renderer.setViewport(vpX, vpY, rect.width, rect.height);
+  renderer.setScissor(vpX, vpY, rect.width, rect.height);
+  renderer.render(scene, miniCam);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+  scene.fog = prevFog;
+
+  // Transparent overlay: player/car beacon + heading arrow + click target ring
   const w = minimap.width;
   const h = minimap.height;
-  mmCtx.fillStyle = "#182319";
-  mmCtx.fillRect(0, 0, w, h);
+  mmCtx.clearRect(0, 0, w, h);
 
-  // Subtle grid
-  mmCtx.strokeStyle = "rgba(255,255,255,0.06)";
-  mmCtx.lineWidth = 1;
-  for (let i = 1; i < 4; i++) {
-    mmCtx.beginPath(); mmCtx.moveTo((w * i) / 4, 0); mmCtx.lineTo((w * i) / 4, h); mmCtx.stroke();
-    mmCtx.beginPath(); mmCtx.moveTo(0, (h * i) / 4); mmCtx.lineTo(w, (h * i) / 4); mmCtx.stroke();
-  }
-
-  // Ponte Pietro Bucci spine
-  if (manifest?.bridge_spine_gltf) {
-    const [x0, y0] = worldToMap(manifest.bridge_spine_gltf.start[0], manifest.bridge_spine_gltf.start[2]);
-    const [x1, y1] = worldToMap(manifest.bridge_spine_gltf.end[0], manifest.bridge_spine_gltf.end[2]);
-    mmCtx.strokeStyle = "#c95843";
-    mmCtx.lineWidth = 5;
+  if (mode === "omino" && ominoState.targetWalk) {
+    const [tx, ty] = worldToMap(ominoState.targetWalk.x, ominoState.targetWalk.z);
+    mmCtx.strokeStyle = "#ffd166";
+    mmCtx.lineWidth = 2;
     mmCtx.beginPath();
-    mmCtx.moveTo(x0, y0);
-    mmCtx.lineTo(x1, y1);
+    mmCtx.arc(tx, ty, 5, 0, Math.PI * 2);
     mmCtx.stroke();
   }
 
-  // Active player/car dot & direction arrow
   const p = mode === "car" ? carState.pos : ominoState.pos;
   const yaw = mode === "car" ? carState.yaw : ominoState.yaw;
   const [px, py] = worldToMap(p.x, p.z);
@@ -473,13 +510,16 @@ function drawMinimap() {
   mmCtx.translate(px, py);
   mmCtx.rotate(-yaw + Math.PI);
   mmCtx.fillStyle = mode === "car" ? "#4cc9f0" : "#ffd166";
+  mmCtx.strokeStyle = "#0e1319";
+  mmCtx.lineWidth = 2;
   mmCtx.beginPath();
-  mmCtx.moveTo(0, -7);
-  mmCtx.lineTo(5, 5);
-  mmCtx.lineTo(0, 2);
-  mmCtx.lineTo(-5, 5);
+  mmCtx.moveTo(0, -8);
+  mmCtx.lineTo(6, 6);
+  mmCtx.lineTo(0, 3);
+  mmCtx.lineTo(-6, 6);
   mmCtx.closePath();
   mmCtx.fill();
+  mmCtx.stroke();
   mmCtx.restore();
 }
 
@@ -772,7 +812,7 @@ function animate() {
   else orbit.update();
 
   renderer.render(scene, camera);
-  drawMinimap();
+  renderMinimap3D();
 
   frameCount++;
   fpsAcc += dt;
