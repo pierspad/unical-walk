@@ -1,3 +1,10 @@
+# [1.3.0](https://github.com/pierspad/unical-walk/compare/v1.2.0...v1.3.0) (2026-12-25)
+
+
+### Features
+
+* match Ponte Bucci railings, glazed skybridges, sidewalks, building collisions, and add 0_start.sh + pre-push hook ([c4307cc](https://github.com/pierspad/unical-walk/commit/c4307ccda17f459734d2d8d5ee29efc9638fd10d))
+
 # [1.2.0](https://github.com/pierspad/unical-walk/compare/v1.1.0...v1.2.0) (2026-12-25)
 
 
