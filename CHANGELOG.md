@@ -1,3 +1,10 @@
+# [1.5.0](https://github.com/pierspad/unical-walk/compare/v1.4.1...v1.5.0) (2026-12-25)
+
+
+### Features
+
+* add Ponte Coperto lower-deck navigation, continuous under-deck, and private dataset gitignore ([38fc3de](https://github.com/pierspad/unical-walk/commit/38fc3de211101c3e4413b42b2acdcfdb37fcc379))
+
 ## [1.4.1](https://github.com/pierspad/unical-walk/compare/v1.4.0...v1.4.1) (2026-12-25)
 
 
