@@ -1,3 +1,10 @@
+# [1.14.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.13.0...v1.14.0) (2026-12-25)
+
+
+### Features
+
+* fix duplicate Earth captures, simplify Tracer UI, add perspective quads/drag/undo/right-click delete, split Vite chunks & update docs ([938017d](https://github.com/terrawalk-labs/unical-walk/commit/938017d15bd2180ccd15499aa854c077fafb0fe1))
+
 # [1.13.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.12.0...v1.13.0) (2026-12-25)
 
 
