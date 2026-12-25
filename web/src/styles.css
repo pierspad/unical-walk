@@ -270,12 +270,12 @@ button {
   right: 14px;
   bottom: 14px;
   z-index: 20;
-  padding: 8px;
+  padding: 0;
   border-radius: 12px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+  overflow: hidden;
 }
 
 .minimap-title {
@@ -283,15 +283,16 @@ button {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--muted);
-  margin-bottom: 5px;
+  color: var(--text);
+  padding: 5px 8px;
+  background: var(--bg);
+  backdrop-filter: blur(10px);
   text-align: center;
+  border-bottom: 1px solid var(--border);
 }
 
 #minimap {
   display: block;
-  border-radius: 8px;
   cursor: crosshair;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.14);
 }
