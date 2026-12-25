@@ -1,3 +1,11 @@
+# [1.15.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.14.0...v1.15.0) (2026-12-25)
+
+
+### Features
+
+* add 3D multi-view surface prediction, named editable regions, confirm-and-next solver & fix stale view status ([1233d53](https://github.com/terrawalk-labs/unical-walk/commit/1233d53b685aaa718b521d41e3323eac1cccc033))
+* refine campus terrain from MASE cell centers and audit OrbisCam timing ([4247930](https://github.com/terrawalk-labs/unical-walk/commit/4247930fe492268fad597f972719a49bc6c27f5e))
+
 # [1.14.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.13.0...v1.14.0) (2026-12-25)
 
 
