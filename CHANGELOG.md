@@ -1,3 +1,10 @@
+# [1.9.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.8.0...v1.9.0) (2026-12-25)
+
+
+### Features
+
+* upgrade A4 calibration sheet to ChArUco 10x7 (4x4_50), add Charuco calibration, silence 0_start.sh ([4b87b35](https://github.com/terrawalk-labs/unical-walk/commit/4b87b359a484a23b2001e201a8859e4e0a0bad56))
+
 # [1.8.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.7.0...v1.8.0) (2026-12-25)
 
 
