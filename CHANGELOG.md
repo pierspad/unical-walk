@@ -1,3 +1,10 @@
+# [1.2.0](https://github.com/pierspad/unical-walk/compare/v1.1.0...v1.2.0) (2026-12-25)
+
+
+### Features
+
+* add Poly Haven CC0 1K PBR textures, Unity prefabs spawner, PMREM reflections, and .env template ([ecf6356](https://github.com/pierspad/unical-walk/commit/ecf635668417079eeb7b6216283aac3bc171a00e))
+
 # [1.1.0](https://github.com/pierspad/unical-walk/compare/v1.0.0...v1.1.0) (2026-12-25)
 
 
