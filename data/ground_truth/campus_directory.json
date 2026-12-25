@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0.0",
+  "source": "Sintesi directory pubblica UniCal (Ponte Pietro Bucci, dipartimenti, mense, servizi e riferimento mappa studentesca Università Futura: https://www.universitafutura.com/mappe/ponte.webp)",
+  "departments": [
+    {
+      "code": "DISPES",
+      "name": "Scienze Politiche e Sociali",
+      "aliases": ["politiche", "sociali", "dispes", "sociologia"],
+      "cubi": ["0B", "1A", "1B", "11C", "11D"]
+    },
+    {
+      "code": "DESF",
+      "name": "Economia, Statistica e Finanza",
+      "aliases": ["economia", "statistica", "finanza", "desf", "anania"],
+      "cubi": ["0C", "1C", "1D", "3D"]
+    },
+    {
+      "code": "DISAG",
+      "name": "Scienze Aziendali e Giuridiche",
+      "aliases": ["giurisprudenza", "aziendale", "legge", "disag"],
+      "cubi": ["3A", "3B", "3C"]
+    },
+    {
+      "code": "DiBEST",
+      "name": "Biologia, Ecologia e Scienze della Terra",
+      "aliases": ["biologia", "ecologia", "geologia", "dibest", "scienze della terra"],
+      "cubi": ["4A", "4B", "4C", "4D", "6B", "6C", "12B", "14B", "15A", "15B"]
+    },
+    {
+      "code": "CTC",
+      "name": "Chimica e Tecnologie Chimiche",
+      "aliases": ["chimica", "ctc", "tecnologie chimiche"],
+      "cubi": ["12C", "12D", "14C", "14D", "15C", "15D", "17C", "17D", "18D"]
+    },
+    {
+      "code": "DiCES",
+      "name": "Culture, Educazione e Società",
+      "aliases": ["educazione", "pedagogia", "dices", "dies", "societa"],
+      "cubi": ["18B", "20A", "20B"]
+    },
+    {
+      "code": "DISU",
+      "name": "Studi Umanistici",
+      "aliases": ["lettere", "filosofia", "umanistici", "disu", "storia", "lingue"],
+      "cubi": ["17B", "18C", "21B", "27B", "28A", "28B", "28C", "28D"]
+    },
+    {
+      "code": "Fisica",
+      "name": "Dipartimento di Fisica",
+      "aliases": ["fisica", "astrofisica", "scienza dei materiali"],
+      "cubi": ["30C", "30D", "31C", "31D", "33B", "33C"]
+    },
+    {
+      "code": "DeMaCS",
+      "name": "Matematica e Informatica",
+      "aliases": ["informatica", "matematica", "demacs", "computer science"],
+      "cubi": ["30A", "30B", "31A", "31B"]
+    },
+    {
+      "code": "DINCI",
+      "name": "Ingegneria Civile",
+      "aliases": ["civile", "ingegneria civile", "dinci", "architettura"],
+      "cubi": ["37B", "38B", "38C", "38D", "38E", "39B", "41Z", "42B", "44B", "45B", "46B"]
+    },
+    {
+      "code": "DIMES",
+      "name": "Ingegneria Informatica, Modellistica, Elettronica e Sistemistica",
+      "aliases": ["dimes", "elettronica", "ingegneria informatica", "automazione", "telecomunicazioni"],
+      "cubi": ["39C", "41B", "41C", "41D", "42C", "42D", "44Z"]
+    },
+    {
+      "code": "DIMEG",
+      "name": "Ingegneria Meccanica, Energetica e Gestionale",
+      "aliases": ["dimeg", "imeg", "meccanica", "gestionale", "energetica"],
+      "cubi": ["44C", "44D", "45C", "45D", "46C"]
+    },
+    {
+      "code": "DIAM",
+      "name": "Ingegneria dell'Ambiente",
+      "aliases": ["diam", "ambiente", "ingegneria ambientale", "chimica industriale"],
+      "cubi": ["8C", "9C", "41A", "42A", "44A", "45A"]
+    },
+    {
+      "code": "DiFSA",
+      "name": "Farmacia e Scienze della Salute e della Nutrizione",
+      "aliases": ["farmacia", "nutrizione", "medicina", "difsa", "polifunzionale"],
+      "cubi": ["Polifunzionale"]
+    }
+  ],
+  "places": [
+    { "name": "Mensa 1 (Centro Residenziale)", "kind": "mensa", "query": "Mensa" },
+    { "name": "Mensa 2 (Terminal / Sud)", "kind": "mensa", "query": "Mensa" },
+    { "name": "Mensa 3 (Quartiere Chiodo)", "kind": "mensa", "query": "Mensa" },
+    { "name": "Mensa Martensson - La Cascina", "kind": "mensa", "query": "Martensson" },
+    { "name": "Mensa Quartiere Maisonnettes", "kind": "mensa", "query": "Maisonnettes" },
+    { "name": "Rettorato e Direzione", "kind": "ufficio", "query": "Rettorato" },
+    { "name": "Aula Magna Beniamino Andreatta", "kind": "aula", "query": "Aula Magna" },
+    { "name": "Biblioteca Ezio Tarantelli", "kind": "biblioteca", "query": "Tarantelli" },
+    { "name": "Teatro Auditorium TAU", "kind": "cultura", "query": "TAU" },
+    { "name": "Anfiteatro UniCal", "kind": "cultura", "query": "Anfiteatro" },
+    { "name": "Centro Sanitario / Guardia Medica", "kind": "servizi", "query": "Guardia Medica" },
+    { "name": "Terminal Bus / Pensiline", "kind": "trasporti", "query": "Autolinee" },
+    { "name": "Sede Università Futura (Cubo 7/11B)", "kind": "associazione", "query": "7B" }
+  ]
+}

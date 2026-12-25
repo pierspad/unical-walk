@@ -18,6 +18,22 @@ const sunSlider = document.querySelector("#sun-slider");
 const sunLabel = document.querySelector("#sun-label");
 const sensSlider = document.querySelector("#sens-slider");
 const sensLabel = document.querySelector("#sens-label");
+const fovSlider = document.querySelector("#fov-slider");
+const fovLabel = document.querySelector("#fov-label");
+const fovPresetsEl = document.querySelector("#fov-presets");
+const walkSpeedSlider = document.querySelector("#walk-speed-slider");
+const walkSpeedLabel = document.querySelector("#walk-speed-label");
+const runSpeedSlider = document.querySelector("#run-speed-slider");
+const runSpeedLabel = document.querySelector("#run-speed-label");
+const resetViewPrefsBtn = document.querySelector("#reset-view-prefs");
+const btnSharePos = document.querySelector("#btn-share-pos");
+const shareModal = document.querySelector("#share-modal");
+const shareCloseBtn = document.querySelector("#share-close");
+const shareCoordsEl = document.querySelector("#share-coords");
+const shareCopy3dBtn = document.querySelector("#share-copy-3d");
+const shareOpenOsm = document.querySelector("#share-open-osm");
+const shareOpenGmaps = document.querySelector("#share-open-gmaps");
+const shareCopyJsonBtn = document.querySelector("#share-copy-json");
 const fpsPromptEl = document.querySelector("#fps-prompt");
 const modeOminoBtn = document.querySelector("#mode-omino");
 const modeCarBtn = document.querySelector("#mode-car");
@@ -34,6 +50,7 @@ const deckUpperBtn = document.querySelector("#deck-upper");
 const deckLowerBtn = document.querySelector("#deck-lower");
 const resetSpawnBtn = document.querySelector("#reset-spawn");
 const statTris = document.querySelector("#stat-tris");
+const statCalls = document.querySelector("#stat-calls");
 const statFps = document.querySelector("#stat-fps");
 const hudEl = document.querySelector("#hud");
 const toggleHudBtn = document.querySelector("#toggle-hud");
@@ -158,16 +175,105 @@ if (sensSlider && sensLabel) {
   });
 }
 
-const BASE_FOV = 58;
-const WALK_SPEED = 1.65, RUN_SPEED = 4.8;
-const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.075, 9000);
+const DEFAULT_FOV_H = 120;
+const DEFAULT_WALK_SPEED = 8.0;
+const DEFAULT_RUN_SPEED = 20.0;
+
+function loadClampedNumber(key, fallback, min, max) {
+  const raw = parseFloat(localStorage.getItem(key) || "");
+  return THREE.MathUtils.clamp(Number.isFinite(raw) ? raw : fallback, min, max);
+}
+
+function horizontalToVerticalFov(fovHDeg, aspect) {
+  const a = Math.max(0.4, aspect || 16 / 9);
+  const vRad = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fovHDeg) * 0.5) / a);
+  return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(vRad), 25, 110);
+}
+
+let fovH = loadClampedNumber("unical_fov_h_v2", DEFAULT_FOV_H, 45, 120);
+let walkSpeed = loadClampedNumber("unical_walk_speed_v2", DEFAULT_WALK_SPEED, 1.0, 15.0);
+let runSpeed = loadClampedNumber("unical_run_speed_v2", DEFAULT_RUN_SPEED, 5.0, 35.0);
+
+const camera = new THREE.PerspectiveCamera(
+  horizontalToVerticalFov(fovH, window.innerWidth / window.innerHeight),
+  window.innerWidth / window.innerHeight,
+  0.12,
+  6500
+);
+
+function applyFov(nextFovH, save = true) {
+  fovH = THREE.MathUtils.clamp(Number.isFinite(nextFovH) ? nextFovH : DEFAULT_FOV_H, 45, 120);
+  const fovV = horizontalToVerticalFov(fovH, camera.aspect);
+  camera.fov = fovV;
+  camera.updateProjectionMatrix();
+  if (fovSlider) fovSlider.value = String(Math.round(fovH));
+  if (fovLabel) fovLabel.textContent = `${Math.round(fovH)}° H (${Math.round(fovV)}° V)`;
+  if (fovPresetsEl) {
+    fovPresetsEl.querySelectorAll("[data-fov]").forEach((btn) => {
+      btn.classList.toggle("active", Math.abs(parseFloat(btn.dataset.fov) - fovH) < 0.5);
+    });
+  }
+  if (save) localStorage.setItem("unical_fov_h_v2", String(Math.round(fovH)));
+}
+applyFov(fovH, false);
+
+fovSlider?.addEventListener("input", () => applyFov(parseFloat(fovSlider.value), true));
+fovPresetsEl?.querySelectorAll("[data-fov]").forEach((btn) => {
+  btn.addEventListener("click", () => applyFov(parseFloat(btn.dataset.fov), true));
+});
+
+function syncSpeedSliders() {
+  if (walkSpeedSlider && walkSpeedLabel) {
+    walkSpeedSlider.value = String(walkSpeed);
+    walkSpeedLabel.textContent = `${walkSpeed.toFixed(1)} m/s`;
+  }
+  if (runSpeedSlider && runSpeedLabel) {
+    runSpeedSlider.value = String(runSpeed);
+    runSpeedLabel.textContent = `${runSpeed.toFixed(1)} m/s`;
+  }
+}
+syncSpeedSliders();
+
+walkSpeedSlider?.addEventListener("input", () => {
+  walkSpeed = THREE.MathUtils.clamp(parseFloat(walkSpeedSlider.value), 1.0, 15.0);
+  if (walkSpeedLabel) walkSpeedLabel.textContent = `${walkSpeed.toFixed(1)} m/s`;
+  localStorage.setItem("unical_walk_speed_v2", String(walkSpeed));
+});
+
+runSpeedSlider?.addEventListener("input", () => {
+  runSpeed = THREE.MathUtils.clamp(parseFloat(runSpeedSlider.value), 5.0, 35.0);
+  if (runSpeedLabel) runSpeedLabel.textContent = `${runSpeed.toFixed(1)} m/s`;
+  localStorage.setItem("unical_run_speed_v2", String(runSpeed));
+});
+
+resetViewPrefsBtn?.addEventListener("click", () => {
+  applyFov(DEFAULT_FOV_H, true);
+  walkSpeed = DEFAULT_WALK_SPEED;
+  runSpeed = DEFAULT_RUN_SPEED;
+  localStorage.setItem("unical_walk_speed_v2", String(walkSpeed));
+  localStorage.setItem("unical_run_speed_v2", String(runSpeed));
+  syncSpeedSliders();
+  mouseSens = 1.0;
+  localStorage.setItem("unical_mouse_sens", "1.0");
+  if (sensSlider && sensLabel) {
+    sensSlider.value = "1.0";
+    sensLabel.textContent = "1.0×";
+  }
+});
+
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
-orbit.dampingFactor = 0.08;
+orbit.dampingFactor = 0.06;
+orbit.screenSpacePanning = true;
+orbit.zoomToCursor = true;
 orbit.maxDistance = 4800;
-orbit.minDistance = 1.0;
-orbit.zoomSpeed = 1.45;
-orbit.panSpeed = 1.1;
+orbit.minDistance = 0.35;
+orbit.maxPolarAngle = Math.PI * 0.495;
+orbit.rotateSpeed = 0.85;
+orbit.zoomSpeed = 1.65;
+orbit.panSpeed = 1.25;
+let orbitGlideTarget = null;
+let orbitGlideCam = null;
 
 // Lightweight gradient sky dome
 const skyGeo = new THREE.SphereGeometry(2800, 16, 10);
@@ -498,10 +604,12 @@ function setQuality(q) {
   currentQuality = q;
   document.querySelectorAll("[data-q]").forEach((b) => b.classList.toggle("active", b.dataset.q === q));
   if (grassMesh) grassMesh.visible = q !== "low";
-  const nextLodDist = q === "low" ? 120 : 175;
+  const nextLodDist = q === "low" ? 110 : q === "high" ? 240 : 175;
   for (const lod of treeLodNodes) {
     if (lod.levels[1]) lod.levels[1].distance = nextLodDist;
   }
+  camera.far = q === "low" ? 3800 : 6500;
+  camera.updateProjectionMatrix();
   if (q === "low") {
     renderer.setPixelRatio(1.0);
     renderer.shadowMap.enabled = false;
@@ -523,179 +631,299 @@ function setQuality(q) {
 }
 document.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => setQuality(b.dataset.q)));
 
-// --- Realistic Articulated 3D Omino (~1.75 m university student) ---
+// --- Realistic Articulated 3D Omino (~1.76 m university student) ---
 function createOmino() {
   const root = new THREE.Group();
-  const body = new THREE.Group(); // tilts forward when sprinting / tucks when jumping
+  const body = new THREE.Group();
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 0.90, 0);
+  body.add(torsoPivot);
   root.add(body);
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe8b896, roughness: 0.62 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x2a1f18, roughness: 0.85 });
-  const hoodieMat = new THREE.MeshStandardMaterial({ color: 0xb84a39, roughness: 0.78 }); // UniCal terracotta
-  const collarMat = new THREE.MeshStandardMaterial({ color: 0x993a2b, roughness: 0.82 });
-  const jeansMat = new THREE.MeshStandardMaterial({ color: 0x263447, roughness: 0.88 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.72 });
-  const soleMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e6, roughness: 0.78 });
-  const packMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.80 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b492, roughness: 0.58 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x241a13, roughness: 0.82 });
+  const hoodieMat = new THREE.MeshStandardMaterial({ color: 0xb84a39, roughness: 0.76 }); // UniCal terracotta
+  const hoodieDark = new THREE.MeshStandardMaterial({ color: 0x913627, roughness: 0.80 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: 0xeaeef2, roughness: 0.85 });
+  const jeansMat = new THREE.MeshStandardMaterial({ color: 0x243347, roughness: 0.86 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.68 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0xecedeb, roughness: 0.75 });
+  const packMat = new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.78 });
+  const strapMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.84 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x15181c });
 
-  // Torso (tapered athletic hoodie + hips)
-  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.135, 0.14, 12), jeansMat);
-  pelvis.scale.set(1.12, 1.0, 0.76);
-  pelvis.position.set(0, 0.88, 0);
+  // Pelvis / hips
+  const pelvis = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.10, 6, 12), jeansMat);
+  pelvis.rotation.z = Math.PI / 2;
+  pelvis.scale.set(1.0, 1.0, 0.78);
+  pelvis.position.set(0, 0.89, 0);
   body.add(pelvis);
 
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.148, 0.46, 14), hoodieMat);
-  torso.scale.set(1.16, 1.0, 0.72);
-  torso.position.set(0, 1.17, 0);
-  body.add(torso);
+  // Upper torso (relative to torsoPivot at y=0.90)
+  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.155, 0.24, 8, 16), hoodieMat);
+  chest.scale.set(1.14, 1.0, 0.74);
+  chest.position.set(0, 0.27, 0);
+  torsoPivot.add(chest);
 
-  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.045, 8, 14), collarMat);
-  hood.rotation.x = Math.PI * 0.48;
-  hood.position.set(0, 1.40, -0.02);
-  body.add(hood);
+  // Subtle shoulders bridge for believable human silhouette
+  const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.30, 6, 12), hoodieMat);
+  shoulders.rotation.z = Math.PI / 2;
+  shoulders.position.set(0, 0.44, 0);
+  torsoPivot.add(shoulders);
 
-  // University backpack on back (-Z is back when facing +Z)
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.14), packMat);
-  pack.position.set(0, 1.19, -0.17);
-  body.add(pack);
-  const packPocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.05), collarMat);
-  packPocket.position.set(0, 1.09, -0.25);
-  body.add(packPocket);
+  // Collar + white undershirt accent + hood
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.022, 8, 16), shirtMat);
+  collar.rotation.x = Math.PI * 0.48;
+  collar.position.set(0, 0.49, 0.01);
+  torsoPivot.add(collar);
+  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.038, 8, 14), hoodieDark);
+  hood.rotation.x = Math.PI * 0.42;
+  hood.position.set(0, 0.48, -0.045);
+  torsoPivot.add(hood);
 
-  // Neck & sculpted head
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.064, 0.09, 10), skinMat);
-  neck.position.set(0, 1.44, 0);
-  body.add(neck);
+  // University backpack + shoulder straps (-Z is back)
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.35, 0.13), packMat);
+  pack.position.set(0, 0.27, -0.17);
+  const packPocket = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.13, 0.045), hoodieDark);
+  packPocket.position.set(0, 0.18, -0.245);
+  torsoPivot.add(pack, packPocket);
+  for (const sx of [-0.115, 0.115]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.34, 0.022), strapMat);
+    strap.position.set(sx, 0.30, 0.108);
+    strap.rotation.x = -0.08;
+    torsoPivot.add(strap);
+  }
+
+  // Neck & sculpted oval head
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.060, 0.10, 12), skinMat);
+  neck.position.set(0, 0.54, 0);
+  torsoPivot.add(neck);
 
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 1.59, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 14), skinMat);
-  head.scale.set(0.92, 1.08, 0.98);
+  headPivot.position.set(0, 0.69, 0.005);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 16), skinMat);
+  head.scale.set(0.90, 1.12, 0.98);
   headPivot.add(head);
 
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.130, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.120, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
     hairMat
   );
-  hair.scale.set(0.95, 1.08, 1.02);
-  hair.position.set(0, 0.015, -0.012);
+  hair.scale.set(0.94, 1.12, 1.03);
+  hair.position.set(0, 0.015, -0.014);
   headPivot.add(hair);
 
-  // Ears, eyes & subtle brows (+Z is forward!)
+  // Subtle nose bridge (+Z forward)
+  const nose = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.026, 4, 6), skinMat);
+  nose.position.set(0, -0.005, 0.112);
+  nose.rotation.x = -0.22;
+  headPivot.add(nose);
+
   for (const sx of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), skinMat);
-    ear.position.set(sx * 0.114, -0.01, -0.005);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), skinMat);
+    ear.scale.set(0.65, 1.1, 0.85);
+    ear.position.set(sx * 0.104, -0.008, -0.005);
     headPivot.add(ear);
 
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), eyeMat);
-    eye.position.set(sx * 0.042, 0.018, 0.112);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), eyeMat);
+    eye.position.set(sx * 0.038, 0.018, 0.102);
     headPivot.add(eye);
 
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.009, 0.01), hairMat);
-    brow.position.set(sx * 0.042, 0.044, 0.113);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.008, 0.008), hairMat);
+    brow.position.set(sx * 0.038, 0.042, 0.103);
     headPivot.add(brow);
   }
-  body.add(headPivot);
+  torsoPivot.add(headPivot);
 
-  // Articulated legs (hip pivot -> thigh -> knee pivot -> shin -> rounded sneaker)
   function makeLeg(sideX) {
     const hip = new THREE.Group();
-    hip.position.set(sideX, 0.85, 0);
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.066, 0.40, 10), jeansMat);
+    hip.position.set(sideX, 0.86, 0);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.28, 6, 12), jeansMat);
     thigh.position.y = -0.20;
     hip.add(thigh);
 
     const knee = new THREE.Group();
     knee.position.set(0, -0.40, 0);
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.048, 0.37, 10), jeansMat);
-    shin.position.y = -0.185;
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.27, 6, 12), jeansMat);
+    shin.position.y = -0.19;
     knee.add(shin);
 
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.075, 0.22), shoeMat);
-    foot.position.set(0, -0.40, 0.045);
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.028, 0.232), soleMat);
-    sole.position.set(0, -0.436, 0.045);
-    knee.add(foot, sole);
+    const ankle = new THREE.Group();
+    ankle.position.set(0, -0.40, 0);
+    const shoeUpper = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.068, 0.20), shoeMat);
+    shoeUpper.position.set(0, -0.005, 0.042);
+    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), shoeMat);
+    toe.scale.set(1.0, 0.72, 1.15);
+    toe.position.set(0, -0.014, 0.125);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.026, 0.245), soleMat);
+    sole.position.set(0, -0.044, 0.048);
+    ankle.add(shoeUpper, toe, sole);
 
+    knee.add(ankle);
     hip.add(knee);
     body.add(hip);
-    return { hip, knee };
+    return { hip, knee, ankle };
   }
 
-  // Articulated arms (shoulder pivot -> upper arm -> elbow pivot -> forearm -> hand)
   function makeArm(sideX) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(sideX, 1.36, 0);
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.29, 10), hoodieMat);
-    upper.position.y = -0.145;
+    shoulder.position.set(sideX, 0.43, 0);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.20, 6, 10), hoodieMat);
+    upper.position.y = -0.135;
     shoulder.add(upper);
 
     const elbow = new THREE.Group();
-    elbow.position.set(0, -0.28, 0);
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.036, 0.25, 10), hoodieMat);
-    forearm.position.y = -0.125;
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), skinMat);
-    hand.position.y = -0.26;
-    elbow.add(forearm, hand);
+    elbow.position.set(0, -0.27, 0);
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.039, 0.19, 6, 10), hoodieMat);
+    forearm.position.y = -0.115;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.034, 0.035, 10), hoodieDark);
+    cuff.position.y = -0.22;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), skinMat);
+    hand.scale.set(0.88, 1.15, 0.72);
+    hand.position.y = -0.265;
+    elbow.add(forearm, cuff, hand);
 
     shoulder.add(elbow);
-    body.add(shoulder);
+    torsoPivot.add(shoulder);
     return { shoulder, elbow };
   }
 
-  const legL = makeLeg(-0.10);
-  const legR = makeLeg(0.10);
-  const armL = makeArm(-0.245);
-  const armR = makeArm(0.245);
+  const legL = makeLeg(-0.095);
+  const legR = makeLeg(0.095);
+  const armL = makeArm(-0.225);
+  const armR = makeArm(0.225);
 
   root.traverse((m) => {
     if (m.isMesh) m.castShadow = true;
   });
-  root.userData = { body, legL, legR, armL, armR, walkPhase: 0 };
+  root.userData = { body, torsoPivot, headPivot, legL, legR, armL, armR, walkPhase: 0, idlePhase: 0 };
   return root;
 }
 
-// --- Stylized 3D Compact Car ---
+// --- Detailed European 5-Door Hatchback (~4.25 × 1.82 × 1.48 m) ---
 function createCar() {
   const g = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xb84a39, roughness: 0.32, metalness: 0.38 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.35, metalness: 0.15 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3a, roughness: 0.08, metalness: 0.85 });
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.85 });
-  const headMat = new THREE.MeshBasicMaterial({ color: 0xfff6d2 });
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xe63b2e });
+  const bodyRoot = new THREE.Group();
+  g.add(bodyRoot);
 
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.68, 4.15), bodyMat);
-  chassis.position.y = 0.68;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.58, 2.05), glassMat);
-  cabin.position.set(0, 1.26, -0.2);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.12, 1.95), roofMat);
-  roof.position.set(0, 1.56, -0.2);
+  const paintMat = new THREE.MeshStandardMaterial({ color: 0xb64233, roughness: 0.24, metalness: 0.55 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.70, metalness: 0.18 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x182534, roughness: 0.06, metalness: 0.88 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.88 });
+  const alloyMat = new THREE.MeshStandardMaterial({ color: 0xcbd2da, roughness: 0.24, metalness: 0.82 });
+  const brakeMat = new THREE.MeshStandardMaterial({ color: 0x5d646e, roughness: 0.45, metalness: 0.65 });
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.45 });
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xe62e2d });
 
-  const hl1 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.08), headMat);
-  hl1.position.set(-0.62, 0.72, 2.08);
-  const hl2 = hl1.clone();
-  hl2.position.x = 0.62;
-  const tl1 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.08), tailMat);
-  tl1.position.set(-0.62, 0.74, -2.08);
-  const tl2 = tl1.clone();
-  tl2.position.x = 0.62;
+  // Lower body shell
+  const lower = new THREE.Mesh(new THREE.BoxGeometry(1.80, 0.52, 4.18), paintMat);
+  lower.position.set(0, 0.58, 0);
+  bodyRoot.add(lower);
 
-  const wGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14);
-  wGeo.rotateZ(Math.PI / 2);
-  const wheels = [];
-  for (const [wx, wz] of [[-0.96, 1.26], [0.96, 1.26], [-0.96, -1.26], [0.96, -1.26]]) {
-    const w = new THREE.Mesh(wGeo, wheelMat);
-    w.position.set(wx, 0.36, wz);
-    g.add(w);
-    wheels.push(w);
+  // Dark side skirts & lower bumpers
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.83, 0.12, 4.24), trimMat);
+  skirt.position.set(0, 0.34, 0);
+  bodyRoot.add(skirt);
+
+  // Sculpted sloped hood (+Z is front)
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.16, 1.24), paintMat);
+  hood.position.set(0, 0.84, 1.38);
+  hood.rotation.x = 0.095;
+  bodyRoot.add(hood);
+
+  // Front grille, intake & license plates
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 0.06), trimMat);
+  grille.position.set(0, 0.54, 2.11);
+  const fPlate = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.11, 0.03), plateMat);
+  fPlate.position.set(0, 0.42, 2.13);
+  const rPlate = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.11, 0.03), plateMat);
+  rPlate.position.set(0, 0.50, -2.12);
+  bodyRoot.add(grille, fPlate, rPlate);
+
+  // Tapered glazed cabin + A/B/C pillars + roof
+  const cabinShape = new THREE.Shape();
+  cabinShape.moveTo(-1.45, 0.0);   // rear hatch bottom
+  cabinShape.lineTo(0.82, 0.0);    // windshield bottom
+  cabinShape.lineTo(0.20, 0.56);   // windshield top
+  cabinShape.lineTo(-1.12, 0.56);  // roofline end
+  cabinShape.closePath();
+  const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, { depth: 1.48, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 });
+  cabinGeo.center();
+  // Rotate so shape X runs along +Z (windshield forward!) and extrusion depth runs along X
+  cabinGeo.rotateY(-Math.PI / 2);
+  const cabin = new THREE.Mesh(cabinGeo, glassMat);
+  cabin.position.set(0, 1.12, -0.32);
+  bodyRoot.add(cabin);
+
+  // Painted roof cap & spoiler
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.065, 1.46), paintMat);
+  roof.position.set(0, 1.425, -0.42);
+  const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.055, 0.22), trimMat);
+  spoiler.position.set(0, 1.41, -1.20);
+  bodyRoot.add(roof, spoiler);
+
+  // B-pillars & door handles
+  for (const sx of [-1, 1]) {
+    const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.52, 0.09), trimMat);
+    bPillar.position.set(sx * 0.77, 1.13, -0.26);
+    bodyRoot.add(bPillar);
+
+    // Side mirrors
+    const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.06), trimMat);
+    mirrorArm.position.set(sx * 0.90, 0.92, 0.62);
+    const mirrorCap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.12), paintMat);
+    mirrorCap.position.set(sx * 0.98, 0.94, 0.59);
+    bodyRoot.add(mirrorArm, mirrorCap);
+
+    // Recessed LED headlights & rear light clusters
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.10, 0.08), headMat);
+    hl.position.set(sx * 0.62, 0.72, 2.09);
+    bodyRoot.add(hl);
+
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.11, 0.08), tailMat);
+    tl.position.set(sx * 0.60, 0.78, -2.09);
+    bodyRoot.add(tl);
   }
-  g.add(chassis, cabin, roof, hl1, hl2, tl1, tl2);
+  // Full-width subtle LED tail bar
+  const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.035, 0.05), tailMat);
+  tailBar.position.set(0, 0.79, -2.105);
+  bodyRoot.add(tailBar);
+
+  // 4 detailed alloy wheels with tires, brake discs, and 5 spokes (front pair steers!)
+  const tireGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.23, 22);
+  tireGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.24, 18);
+  rimGeo.rotateZ(Math.PI / 2);
+  const discGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.18, 16);
+  discGeo.rotateZ(Math.PI / 2);
+  const spokeGeo = new THREE.BoxGeometry(0.25, 0.36, 0.045);
+
+  const wheels = [];
+  const frontPivots = [];
+  for (const [wx, wz, isFront] of [[-0.86, 1.32, true], [0.86, 1.32, true], [-0.86, -1.30, false], [0.86, -1.30, false]]) {
+    const steerPivot = new THREE.Group();
+    steerPivot.position.set(wx, 0.34, wz);
+    const spinGroup = new THREE.Group();
+    const tire = new THREE.Mesh(tireGeo, tireMat);
+    const disc = new THREE.Mesh(discGeo, brakeMat);
+    const rim = new THREE.Mesh(rimGeo, trimMat);
+    spinGroup.add(tire, disc, rim);
+    for (let k = 0; k < 5; k++) {
+      const sp = new THREE.Mesh(spokeGeo, alloyMat);
+      sp.rotation.x = (k * Math.PI) / 5;
+      spinGroup.add(sp);
+    }
+    steerPivot.add(spinGroup);
+    g.add(steerPivot);
+    wheels.push(spinGroup);
+    if (isFront) frontPivots.push(steerPivot);
+  }
+
   g.traverse((m) => {
     if (m.isMesh) m.castShadow = true;
   });
-  g.userData = { wheels };
+  g.userData = { bodyRoot, wheels, frontPivots, steerVisual: 0, rollVisual: 0 };
   return g;
 }
 
@@ -1018,10 +1246,12 @@ function setMode(next) {
     modeHint.textContent = "WASD guida · Spazio freno · Shift boost · M mappa";
   } else {
     if (document.pointerLockElement) document.exitPointerLock?.();
-    modeHint.textContent = "Trascina ruota · Rotella zoom · Destro pan";
+    modeHint.textContent = "Trascina ruota · Doppio click focalizza · Rotella zoom vicino · WASD/QE sposta · Destro pan";
     const target = car.visible ? car.position : omino.position;
+    orbitGlideTarget = null;
+    orbitGlideCam = null;
     orbit.target.copy(target);
-    camera.position.copy(target).add(new THREE.Vector3(120, 85, -140));
+    camera.position.copy(target).add(new THREE.Vector3(65, 42, -75));
     orbit.update();
   }
 }
@@ -1186,6 +1416,90 @@ window.addEventListener("pointermove", e=>{
   dragMoved+=Math.hypot(dx,dy);
   look(dx,dy,e.pointerType==="touch"?.004:.0016);
 });
+renderer.domElement.addEventListener("dblclick", (e) => {
+  if (mode !== "orbit" || !walkableMeshes.length) return;
+  ptrNdc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ptrNdc, camera);
+  raycaster.far = 3500;
+  const hits = raycaster.intersectObjects(walkableMeshes, false);
+  if (!hits.length) return;
+  orbitGlideTarget = hits[0].point.clone();
+  const dir = camera.position.clone().sub(orbit.target);
+  const nextDist = THREE.MathUtils.clamp(dir.length() * 0.55, 6, 120);
+  if (dir.lengthSq() > 0.01) {
+    orbitGlideCam = orbitGlideTarget.clone().add(dir.normalize().multiplyScalar(nextDist));
+  }
+});
+
+// --- Position sharing & deep-link support ---
+const EARTH_R = 6378137.0;
+function worldToLatLon(x, z) {
+  const origin = manifest?.origin || { lat: 39.3622, lon: 16.2260 };
+  const cosL = Math.cos(THREE.MathUtils.degToRad(origin.lat));
+  return {
+    lat: origin.lat + THREE.MathUtils.radToDeg(-z / EARTH_R),
+    lon: origin.lon + THREE.MathUtils.radToDeg(x / (EARTH_R * cosL)),
+  };
+}
+function latLonToWorld(lat, lon) {
+  const origin = manifest?.origin || { lat: 39.3622, lon: 16.2260 };
+  const cosL = Math.cos(THREE.MathUtils.degToRad(origin.lat));
+  return {
+    x: THREE.MathUtils.degToRad(lon - origin.lon) * EARTH_R * cosL,
+    z: -THREE.MathUtils.degToRad(lat - origin.lat) * EARTH_R,
+  };
+}
+function getCurrentShareInfo() {
+  const p = mode === "orbit" ? orbit.target : mode === "car" ? carState.pos : ominoState.pos;
+  const { lat, lon } = worldToLatLon(p.x, p.z);
+  const refElev = manifest?.ref_elevation_m ?? 193.03;
+  const altAsl = Number((refElev + p.y).toFixed(1));
+  const url3d = new URL(window.location.href);
+  url3d.search = "";
+  url3d.searchParams.set("lat", lat.toFixed(6));
+  url3d.searchParams.set("lon", lon.toFixed(6));
+  url3d.searchParams.set("mode", mode);
+  const osmUrl = `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=18/${lat.toFixed(6)}/${lon.toFixed(6)}`;
+  const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`;
+  return {
+    lat: Number(lat.toFixed(6)),
+    lon: Number(lon.toFixed(6)),
+    alt_asl_m: altAsl,
+    local_xyz_m: [Number(p.x.toFixed(2)), Number(p.y.toFixed(2)), Number(p.z.toFixed(2))],
+    mode,
+    deck: currentDeck,
+    url3d: url3d.toString(),
+    osmUrl,
+    gmapsUrl,
+  };
+}
+btnSharePos?.addEventListener("click", () => {
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  const info = getCurrentShareInfo();
+  if (shareCoordsEl) {
+    shareCoordsEl.textContent = `${info.lat.toFixed(6)}, ${info.lon.toFixed(6)} · ~${info.alt_asl_m} m s.l.m. (${info.mode})`;
+  }
+  if (shareOpenOsm) shareOpenOsm.href = info.osmUrl;
+  if (shareOpenGmaps) shareOpenGmaps.href = info.gmapsUrl;
+  shareModal?.classList.remove("hidden");
+});
+shareCloseBtn?.addEventListener("click", () => shareModal?.classList.add("hidden"));
+shareModal?.addEventListener("click", (e) => {
+  if (e.target === shareModal) shareModal.classList.add("hidden");
+});
+shareCopy3dBtn?.addEventListener("click", async () => {
+  const info = getCurrentShareInfo();
+  await navigator.clipboard?.writeText(info.url3d).catch(() => {});
+  shareCopy3dBtn.textContent = "Link copiato!";
+  setTimeout(() => (shareCopy3dBtn.textContent = "Copia link 3D"), 1400);
+});
+shareCopyJsonBtn?.addEventListener("click", async () => {
+  const info = getCurrentShareInfo();
+  await navigator.clipboard?.writeText(JSON.stringify(info, null, 2)).catch(() => {});
+  shareCopyJsonBtn.textContent = "JSON copiato!";
+  setTimeout(() => (shareCopyJsonBtn.textContent = "Copia coordinate JSON"), 1400);
+});
+
 renderer.domElement.addEventListener("wheel", (e) => {
   if (mode === "omino" && !fpv) {
     ominoState.camDist = THREE.MathUtils.clamp(ominoState.camDist + e.deltaY * 0.015, 2.2, 34);
@@ -1725,6 +2039,25 @@ async function init() {
     if (focusSurvey) {
       goToPreset(focusSurvey);
       loadingOverlayEl.dataset.entered="1";
+    } else if (query.has("lat") && query.has("lon")) {
+      const qLat = parseFloat(query.get("lat"));
+      const qLon = parseFloat(query.get("lon"));
+      if (Number.isFinite(qLat) && Number.isFinite(qLon)) {
+        const w = latLonToWorld(qLat, qLon);
+        const gy = groundHeightAt(w.x, w.z, 260);
+        if (gy !== null) {
+          ominoState.pos.set(w.x, gy, w.z);
+          ominoState.smoothEyeY = gy + 1.68;
+          omino.position.copy(ominoState.pos);
+          if (query.get("mode") === "orbit") {
+            setMode("orbit");
+            orbit.target.set(w.x, gy + 4, w.z);
+            camera.position.set(w.x + 55, gy + 38, w.z + 55);
+            orbit.update();
+          }
+          refreshShadow(ominoState.pos, true);
+        }
+      }
     }
     await renderer.compileAsync(scene, camera);
     ready = true;
@@ -1741,7 +2074,7 @@ init();
 
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+  applyFov(fovH, false);
   renderer.setSize(window.innerWidth, window.innerHeight);
   syncMinimapResolution();
 });
@@ -1778,7 +2111,7 @@ function updateOmino(dt) {
   }
 
   const sprint = keys.has("ShiftLeft") || keys.has("ShiftRight") || (touchStick.active && touchStick.sprint);
-  const maxSpeed = sprint ? RUN_SPEED : WALK_SPEED;
+  const maxSpeed = sprint ? runSpeed : walkSpeed;
 
   let targetVx = 0, targetVz = 0;
   if (moveDir.lengthSq() > 0.001) {
@@ -1795,7 +2128,7 @@ function updateOmino(dt) {
     const dz = ominoState.targetWalk.z - ominoState.pos.z;
     const dist = Math.hypot(dx, dz);
     if (dist > 0.65) {
-      const ws = Math.min(RUN_SPEED,dist*3);
+      const ws = Math.min(runSpeed,dist*3);
       targetVx = (dx / dist) * ws;
       targetVz = (dz / dist) * ws;
       ominoState.yaw = Math.atan2(targetVx, targetVz);
@@ -1900,40 +2233,56 @@ function updateOmino(dt) {
   // Keep the lens fixed and animate from actual displacement at obstacles.
   const horizSpeed = Math.hypot(ominoState.pos.x-prevX,ominoState.pos.z-prevZ)/Math.max(dt,.00001);
 
-  // Articulated limb animation (natural stride, knee bend, sprint lean & tucked jump pose)
+  // Natural articulated gait (subtle idle breathing, hip/torso twist, realistic walk -> run blend)
   const u = omino.userData;
+  const speedRatio = THREE.MathUtils.clamp(horizSpeed / Math.max(walkSpeed, 1.0), 0, 1.8);
+  const runBlend = THREE.MathUtils.clamp((horizSpeed - walkSpeed * 0.85) / Math.max(2.0, runSpeed - walkSpeed), 0, 1);
   if (!ominoState.grounded) {
-    u.body.rotation.x = THREE.MathUtils.lerp(u.body.rotation.x, 0.12, Math.min(1, dt * 8));
-    u.legL.hip.rotation.x = THREE.MathUtils.lerp(u.legL.hip.rotation.x, -0.45, Math.min(1, dt * 10));
-    u.legL.knee.rotation.x = THREE.MathUtils.lerp(u.legL.knee.rotation.x, 0.65, Math.min(1, dt * 10));
-    u.legR.hip.rotation.x = THREE.MathUtils.lerp(u.legR.hip.rotation.x, 0.25, Math.min(1, dt * 10));
-    u.legR.knee.rotation.x = THREE.MathUtils.lerp(u.legR.knee.rotation.x, 0.35, Math.min(1, dt * 10));
-    u.armL.shoulder.rotation.x = THREE.MathUtils.lerp(u.armL.shoulder.rotation.x, -0.55, Math.min(1, dt * 10));
-    u.armR.shoulder.rotation.x = THREE.MathUtils.lerp(u.armR.shoulder.rotation.x, -0.55, Math.min(1, dt * 10));
+    u.torsoPivot.position.y = THREE.MathUtils.lerp(u.torsoPivot.position.y, 0.90, Math.min(1, dt * 10));
+    u.torsoPivot.rotation.y = THREE.MathUtils.lerp(u.torsoPivot.rotation.y, 0, Math.min(1, dt * 8));
+    u.body.rotation.x = THREE.MathUtils.lerp(u.body.rotation.x, 0.10, Math.min(1, dt * 8));
+    u.legL.hip.rotation.x = THREE.MathUtils.lerp(u.legL.hip.rotation.x, -0.42, Math.min(1, dt * 10));
+    u.legL.knee.rotation.x = THREE.MathUtils.lerp(u.legL.knee.rotation.x, 0.62, Math.min(1, dt * 10));
+    u.legR.hip.rotation.x = THREE.MathUtils.lerp(u.legR.hip.rotation.x, 0.22, Math.min(1, dt * 10));
+    u.legR.knee.rotation.x = THREE.MathUtils.lerp(u.legR.knee.rotation.x, 0.34, Math.min(1, dt * 10));
+    u.armL.shoulder.rotation.x = THREE.MathUtils.lerp(u.armL.shoulder.rotation.x, -0.45, Math.min(1, dt * 10));
+    u.armR.shoulder.rotation.x = THREE.MathUtils.lerp(u.armR.shoulder.rotation.x, -0.45, Math.min(1, dt * 10));
   } else if (horizSpeed > 0.35) {
-    u.walkPhase += dt * (sprint ? 16.5 : 9.5);
-    const amp = THREE.MathUtils.clamp(horizSpeed / maxSpeed, 0.3, 1.0) * (sprint ? 0.82 : 0.56);
+    const cadence = THREE.MathUtils.lerp(8.2, 13.8, runBlend);
+    u.walkPhase += dt * cadence * Math.min(1.25, 0.65 + speedRatio * 0.35);
+    const amp = THREE.MathUtils.lerp(0.46, 0.72, runBlend);
     const s = Math.sin(u.walkPhase);
-    u.body.rotation.x = THREE.MathUtils.lerp(u.body.rotation.x, sprint ? 0.24 : 0.05, Math.min(1, dt * 10));
+    const c = Math.cos(u.walkPhase);
+    u.body.rotation.x = THREE.MathUtils.lerp(u.body.rotation.x, THREE.MathUtils.lerp(0.05, 0.16, runBlend), Math.min(1, dt * 10));
+    u.torsoPivot.rotation.y = -s * THREE.MathUtils.lerp(0.07, 0.14, runBlend);
+    u.torsoPivot.position.y = 0.90 + Math.abs(c) * THREE.MathUtils.lerp(0.018, 0.048, runBlend);
     u.legL.hip.rotation.x = s * amp;
     u.legR.hip.rotation.x = -s * amp;
-    u.legL.knee.rotation.x = Math.max(0, -s) * amp * 1.15;
-    u.legR.knee.rotation.x = Math.max(0, s) * amp * 1.15;
-    u.armL.shoulder.rotation.x = -s * amp * 0.88;
-    u.armR.shoulder.rotation.x = s * amp * 0.88;
-    u.armL.elbow.rotation.x = -0.35 - Math.max(0, s) * 0.45;
-    u.armR.elbow.rotation.x = -0.35 - Math.max(0, -s) * 0.45;
-    ominoState.bobPhase += dt * (sprint ? 14.0 : 9.0);
+    u.legL.knee.rotation.x = Math.max(0, -s) * THREE.MathUtils.lerp(0.75, 1.15, runBlend) + Math.max(0, c) * 0.12;
+    u.legR.knee.rotation.x = Math.max(0, s) * THREE.MathUtils.lerp(0.75, 1.15, runBlend) + Math.max(0, -c) * 0.12;
+    if (u.legL.ankle) u.legL.ankle.rotation.x = -s * 0.16;
+    if (u.legR.ankle) u.legR.ankle.rotation.x = s * 0.16;
+    u.armL.shoulder.rotation.x = -s * amp * 0.82;
+    u.armR.shoulder.rotation.x = s * amp * 0.82;
+    u.armL.elbow.rotation.x = THREE.MathUtils.lerp(-0.22, -0.78, runBlend) - Math.max(0, s) * 0.25;
+    u.armR.elbow.rotation.x = THREE.MathUtils.lerp(-0.22, -0.78, runBlend) - Math.max(0, -s) * 0.25;
+    ominoState.bobPhase += dt * cadence;
   } else {
+    u.idlePhase = (u.idlePhase || 0) + dt * 1.8;
+    const breath = Math.sin(u.idlePhase);
     u.body.rotation.x *= 0.84;
+    u.torsoPivot.rotation.y *= 0.84;
+    u.torsoPivot.position.y = 0.90 + breath * 0.008;
     u.legL.hip.rotation.x *= 0.82;
     u.legR.hip.rotation.x *= 0.82;
     u.legL.knee.rotation.x *= 0.82;
     u.legR.knee.rotation.x *= 0.82;
     u.armL.shoulder.rotation.x *= 0.82;
     u.armR.shoulder.rotation.x *= 0.82;
-    u.armL.elbow.rotation.x *= 0.82;
-    u.armR.elbow.rotation.x *= 0.82;
+    u.armL.shoulder.rotation.z = 0.05 + breath * 0.015;
+    u.armR.shoulder.rotation.z = -0.05 - breath * 0.015;
+    u.armL.elbow.rotation.x = -0.10;
+    u.armR.elbow.rotation.x = -0.10;
   }
 
   // Camera follow (FPV default with damped eye Y & subtle head bob; 3rd-person respects Ponte Coperto soffit)
@@ -2015,7 +2364,13 @@ function updateCar(dt) {
 
   car.position.copy(carState.pos);
   car.rotation.set(carState.pitch, carState.yaw, 0, "YXZ");
-  car.userData.wheels.forEach((w) => (w.rotation.x += carState.speed * dt * 2.4));
+  car.userData.wheels.forEach((w) => (w.rotation.x += carState.speed * dt * 2.6));
+  const cu = car.userData;
+  cu.steerVisual = THREE.MathUtils.lerp(cu.steerVisual, steerDir * 0.42, Math.min(1, dt * 10));
+  cu.frontPivots.forEach((pv) => (pv.rotation.y = cu.steerVisual));
+  const targetRoll = -steerDir * THREE.MathUtils.clamp(carState.speed / 22, -1, 1) * 0.045;
+  cu.rollVisual = THREE.MathUtils.lerp(cu.rollVisual, targetRoll, Math.min(1, dt * 7));
+  cu.bodyRoot.rotation.z = cu.rollVisual;
 
   carSpeedEl.textContent = `${Math.round(Math.abs(carState.speed) * 3.6)} km/h`;
 
@@ -2027,6 +2382,40 @@ function updateCar(dt) {
   camera.position.lerp(tmpEye, Math.min(1, dt * 7.5));
   camera.lookAt(carState.pos.x + fx * 4.0, carState.pos.y + 1.5, carState.pos.z + fz * 4.0);
   refreshShadow(carState.pos);
+}
+
+function updateOrbit(dt) {
+  if (orbitGlideTarget) {
+    const k = 1 - Math.exp(-8.5 * dt);
+    orbit.target.lerp(orbitGlideTarget, k);
+    if (orbitGlideCam) camera.position.lerp(orbitGlideCam, k);
+    if (orbit.target.distanceTo(orbitGlideTarget) < 0.08 && (!orbitGlideCam || camera.position.distanceTo(orbitGlideCam) < 0.25)) {
+      orbitGlideTarget = null;
+      orbitGlideCam = null;
+    }
+  }
+  const dist = camera.position.distanceTo(orbit.target);
+  const boost = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 2.5 : 1.0;
+  const speed = Math.max(4, dist * 0.55) * boost;
+  tmpFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  tmpFwd.y = 0;
+  if (tmpFwd.lengthSq() > 1e-6) tmpFwd.normalize();
+  tmpRight.set(-tmpFwd.z, 0, tmpFwd.x);
+  moveDir.set(0, 0, 0);
+  if (keys.has("KeyW") || keys.has("ArrowUp")) moveDir.add(tmpFwd);
+  if (keys.has("KeyS") || keys.has("ArrowDown")) moveDir.sub(tmpFwd);
+  if (keys.has("KeyD") || keys.has("ArrowRight")) moveDir.add(tmpRight);
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) moveDir.sub(tmpRight);
+  if (keys.has("KeyE")) moveDir.y += 0.85;
+  if (keys.has("KeyQ")) moveDir.y -= 0.85;
+  if (moveDir.lengthSq() > 0.001) {
+    orbitGlideTarget = null;
+    orbitGlideCam = null;
+    moveDir.normalize().multiplyScalar(speed * dt);
+    orbit.target.add(moveDir);
+    camera.position.add(moveDir);
+  }
+  orbit.update();
 }
 
 function animate() {
@@ -2041,7 +2430,7 @@ function animate() {
     for (let i=0;i<n;i++) updateOmino(dt/n);
   }
   else if (mode === "car") updateCar(dt);
-  else orbit.update();
+  else updateOrbit(dt);
 
   renderer.render(scene, camera);
   renderMinimap3D();
@@ -2050,6 +2439,7 @@ function animate() {
   fpsAcc += elapsed;
   if (fpsAcc >= 0.5) {
     statFps.textContent = String(Math.round(frameCount / fpsAcc));
+    if (statCalls) statCalls.textContent = String(renderer.info.render.calls);
     frameCount = 0;
     fpsAcc = 0;
   }

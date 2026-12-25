@@ -36,6 +36,11 @@
       </div>
 
       <div class="tb-group">
+        <button id="btn-triage-photos" class="icon-btn hidden" type="button" title="Rivedi e filtra foto locali 1 a 1">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-4.5-4.5L7 20"/></svg>
+          <span>Rivedi foto</span>
+          <em id="triage-badge" class="badge hidden">0</em>
+        </button>
         <button id="btn-save-local" class="icon-btn primary hidden" type="button" title="Salva in data/ground_truth/annotations.json">
           <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
           <span>Salva</span>
@@ -90,6 +95,8 @@
         </button>
       </div>
 
+      <button id="cursor-coords" class="cursor-coords hidden" type="button" title="Clicca o premi C per copiare le coordinate in JSON"></button>
+      <button id="coverage-pill" class="coverage-pill" type="button" title="Clicca per evidenziare i cubi senza piani verificati sul posto">—</button>
       <div class="legend-pill">
         <span><i class="swatch osm"></i>OSM</span>
         <span><i class="swatch partial"></i>Foto</span>
@@ -98,11 +105,26 @@
 
       <div id="ortho-panel" class="workbar hidden"><label>Opacità <input type="range" min="0" max="1" step=".05" value=".7" id="opacity"></label><button id="clear-ortho">Rimuovi ortofoto</button></div>
       <div class="layers-pill">
-        <button class="layer-btn active" data-layer="roads" type="button">Strade</button>
-        <button class="layer-btn active" data-layer="footways" type="button">Vialetti</button>
-        <button class="layer-btn active" data-layer="venues" type="button">Nomi</button>
-        <button class="layer-btn active" data-layer="trees" title="Verde chiaro per alberi OSM, oliva per copertura ESA WorldCover, verde scuro per altre stime">Alberi</button>
-        <button class="layer-btn active" data-layer="benches" type="button">Panchine</button>
+        <button class="layer-btn active" data-layer="roads" type="button" title="Strade">
+          <svg viewBox="0 0 24 24"><path d="M4 20L9 4M20 20L15 4M12 6v3M12 12v3M12 18v2"/></svg>
+          <span>Strade</span>
+        </button>
+        <button class="layer-btn active" data-layer="footways" type="button" title="Vialetti e scale">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="1.8"/><path d="M12 7v6l-3 7M12 13l3.5 7M9 10h6"/></svg>
+          <span>Vialetti</span>
+        </button>
+        <button class="layer-btn active" data-layer="venues" type="button" title="Nomi locali e mense">
+          <svg viewBox="0 0 24 24"><path d="M20.5 13.5l-7 7a2 2 0 0 1-2.8 0L3 12.8V4h8.8l8.7 8.7a.6.6 0 0 1 0 .8z"/><circle cx="7.5" cy="8.5" r="1.2"/></svg>
+          <span>Nomi</span>
+        </button>
+        <button class="layer-btn active" data-layer="trees" title="Verde chiaro per alberi OSM, oliva per copertura ESA WorldCover, verde scuro per altre stime">
+          <svg viewBox="0 0 24 24"><path d="M12 3l-5 7h3l-4 6h12l-4-6h3l-5-7zM12 16v5"/></svg>
+          <span>Alberi</span>
+        </button>
+        <button class="layer-btn active" data-layer="benches" type="button" title="Panchine">
+          <svg viewBox="0 0 24 24"><path d="M4 13h16M5 9h14M6 13v5M18 13v5M7 9v4M17 9v4"/></svg>
+          <span>Panchine</span>
+        </button>
       </div>
 
       <!-- Area fetch floating card -->
@@ -131,6 +153,7 @@
         <div class="drawer-head">
           <div>
             <h2 id="b-name">Edificio</h2>
+            <div id="b-dept" class="dept-pill hidden"></div>
             <div id="b-coords" class="meta-line"></div>
           </div>
           <button id="drawer-close" class="sq-btn sm" type="button" title="Chiudi">
@@ -139,22 +162,39 @@
         </div>
 
         <div class="drawer-section">
+          <div class="share-row">
+            <a id="b-share-3d" class="icon-btn" href="./" target="_blank" rel="noopener" title="Apri questo punto nel Viewer 3D">3D</a>
+            <a id="b-share-osm" class="icon-btn" href="#" target="_blank" rel="noopener" title="Apri su OpenStreetMap">OSM</a>
+            <a id="b-share-gmaps" class="icon-btn" href="#" target="_blank" rel="noopener" title="Apri su Google Maps">Maps</a>
+            <button id="b-share-copy" class="icon-btn" type="button" title="Copia link condivisibile">Link</button>
+          </div>
           <button id="start-earth" class="icon-btn primary full" type="button">Apri prossima vista in Earth</button>
-          <div class="meta-line">N indica lo sguardo verso nord, da sud. La freccia apre Earth con posizione, distanza e inclinazione calcolate.</div>
+          <div class="meta-line">N guarda verso nord (da sud). I link Earth servono solo come riferimento visivo nel browser (rispetta i termini d’uso). Per dati riutilizzabili usa Mapillary, foto caricate o 360° proprie.</div>
           <div class="sec-label">8 viste orbitali</div>
           <div id="compass-grid" class="compass-grid"></div>
           <button id="btn-auto-acquire" class="icon-btn full hidden" type="button">
             <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             <span id="acquire-label">Cerca foto stradali Mapillary</span>
           </button>
+          <div class="btn-pair">
+            <button id="btn-copy-bldg-json" class="icon-btn" type="button" title="Copia coordinate, quote, geometria e pose dell’edificio">Copia JSON</button>
+            <button id="btn-dl-bldg-json" class="icon-btn" type="button" title="Scarica JSON di questo edificio">Scarica JSON</button>
+          </div>
           <button id="export-plan" class="icon-btn full">Scarica inquadrature campus · JSON</button>
         </div>
 
         <div class="drawer-section">
           <div class="sec-label">Dettagli</div>
           <label class="field-wrap">
-            <span>Piani</span>
+            <span class="field-row-between">
+              <span>Piani</span>
+              <span id="b-levels-badge" class="status-tag">Stimato</span>
+            </span>
             <input id="b-levels" class="field-input" type="number" step="1" min="1" />
+          </label>
+          <label class="inline-check">
+            <input id="b-levels-verified" type="checkbox" />
+            <span>Piani verificati sul posto</span>
           </label>
           <label class="field-wrap">
             <span>Nota</span>
@@ -278,6 +318,71 @@
             <span>Apri in Google Earth</span>
           </a>
         </div>
+      </div>
+    </section>
+
+    <!-- Local-only Photo Triage View (hidden online) -->
+    <section id="triage-view" class="triage-view hidden" aria-label="Revisione foto locali">
+      <div class="triage-bar">
+        <div class="tb-group">
+          <button id="triage-back" class="icon-btn" type="button" title="Torna alla mappa (Esc)">
+            <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+            <span>Mappa</span>
+          </button>
+          <div class="tb-sep"></div>
+          <div class="segmented compact" id="triage-filters" role="tablist">
+            <button class="seg-btn active" data-tfilter="pending" type="button">Da rivedere</button>
+            <button class="seg-btn" data-tfilter="mapillary" type="button">Mapillary</button>
+            <button class="seg-btn" data-tfilter="building" type="button">Edifici</button>
+            <button class="seg-btn" data-tfilter="upload" type="button">Caricate</button>
+            <button class="seg-btn" data-tfilter="approved" type="button">Approvate</button>
+            <button class="seg-btn" data-tfilter="all" type="button">Tutte</button>
+          </div>
+        </div>
+        <div class="tb-group">
+          <span id="triage-counter" class="pose-badge">0 / 0</span>
+          <label class="delay" title="Segna le immagini caricate come panoramiche equirettangolari 360°">
+            <input type="checkbox" id="triage-upload-pano" /> 360°
+          </label>
+          <label class="icon-btn primary" for="triage-upload-input" title="Carica nuove foto o panoramiche 360° nella cartella locale privata">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+            <span>Carica foto / 360°</span>
+          </label>
+          <input id="triage-upload-input" type="file" accept="image/*" multiple hidden />
+        </div>
+      </div>
+
+      <div class="triage-body">
+        <div class="triage-stage">
+          <img id="triage-img" alt="Foto in revisione" class="hidden" />
+          <div id="triage-empty" class="tracer-empty hidden">
+            <p id="triage-empty-msg">Nessuna foto in questo filtro.</p>
+          </div>
+        </div>
+        <aside id="triage-meta" class="triage-meta">
+          <div class="sec-label">Dettagli foto · Solo locale</div>
+          <div id="triage-filename" class="triage-filename">—</div>
+          <dl class="triage-dl">
+            <dt>Fonte / Licenza</dt><dd id="triage-source">—</dd>
+            <dt>Risoluzione</dt><dd id="triage-res">—</dd>
+            <dt>Coordinate</dt><dd id="triage-coords">—</dd>
+            <dt>Orientamento</dt><dd id="triage-heading">—</dd>
+            <dt>Edificio</dt><dd id="triage-building">—</dd>
+            <dt>Stato</dt><dd id="triage-status">—</dd>
+          </dl>
+          <div class="triage-meta-actions">
+            <button id="triage-focus-map" class="icon-btn full" type="button">Mostra su mappa</button>
+            <button id="triage-copy-json" class="icon-btn full" type="button">Copia JSON foto</button>
+          </div>
+          <div class="meta-line">Tasti: <strong>A</strong> approva · <strong>D / Canc</strong> elimina file · <strong>←/→</strong> scorri · <strong>Esc</strong> chiudi</div>
+        </aside>
+      </div>
+
+      <div class="triage-actions">
+        <button id="triage-prev" class="icon-btn" type="button">← Precedente</button>
+        <button id="triage-skip" class="icon-btn" type="button">Salta →</button>
+        <button id="triage-approve" class="icon-btn approve" type="button">✓ Va bene (A)</button>
+        <button id="triage-delete" class="icon-btn danger" type="button">✕ Elimina (D)</button>
       </div>
     </section>
 

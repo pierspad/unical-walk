@@ -218,6 +218,13 @@ def main() -> int:
         gt_spec = json.loads(gt_path.read_text(encoding="utf-8")).get("architectural_spec_m", {})
         print(f"[process] Loaded ground-truth spec from {gt_path.relative_to(ROOT)}: {gt_spec}")
 
+    # Load optional derived MASE LiDAR building heights (produced by tools/ingest_lidar.py)
+    lidar_path = ROOT / "data" / "ground_truth" / "lidar_heights.json"
+    lidar_heights = {}
+    if lidar_path.exists():
+        lidar_heights = json.loads(lidar_path.read_text(encoding="utf-8")).get("buildings", {})
+        print(f"[process] Loaded LiDAR heights for {len(lidar_heights)} buildings from {lidar_path.relative_to(ROOT)}")
+
     # Load OSM early so we can carve the DEM valley bulge under Ponte Pietro Bucci
     # and grade flat pads for Pensiline & Piazza Ingresso Sud!
     osm = json.loads((RAW_DIR / "osm_unical.json").read_text(encoding="utf-8"))
@@ -446,30 +453,58 @@ def main() -> int:
 
         dist_bridge = float(poly.distance(spine_line))
         levels = parse_float(tags.get("building:levels"))
-        observed = surveyed.get(bid, {}).get("levels")
+        survey_rec = surveyed.get(bid, {})
+        observed = survey_rec.get("levels")
+        levels_verified = bool(survey_rec.get("levels_verified")) and type(observed) is int and 1 <= observed <= 100
         if type(observed) is int and 1 <= observed <= 100:
             levels = observed
         explicit_h = parse_float(tags.get("height"))
+        lidar_rec = lidar_heights.get(bid) or {}
+        lidar_h = parse_float(lidar_rec.get("height_m")) if lidar_rec.get("quality") == "high" else None
+        if lidar_h is not None and not (2.5 <= lidar_h <= 45.0):
+            lidar_h = None
         floor_h = float(cfg["campus"]["default_floor_height_m"])
 
         landmark_kind = is_landmark_candidate(tags, poly)
         is_cubo = is_cubo_candidate(tags, poly, dist_bridge)
+        height_source = "estimated"
 
         if is_cubo:
             category = "cubo"
             if levels is None:
                 levels = float(cfg["campus"]["cubo_default_levels"])
-            height = explicit_h if explicit_h else max(14.0, levels * 3.8)
+            if explicit_h:
+                height = explicit_h
+                height_source = "osm"
+            else:
+                height = max(14.0, levels * 3.8)
+                height_source = "survey" if levels_verified else "estimated"
         elif landmark_kind and landmark_kind != "piazza":
             category = "landmark"
             if levels is None:
                 levels = 3.0 if landmark_kind == "aula_magna" else 2.0
-            height = explicit_h if explicit_h else levels * 4.2
+            if explicit_h:
+                height = explicit_h
+                height_source = "osm"
+            elif not levels_verified and lidar_h is not None:
+                height = lidar_h
+                height_source = "lidar_mase"
+            else:
+                height = levels * 4.2
+                height_source = "survey" if levels_verified else "estimated"
         else:
             category = "context"
             if levels is None:
                 levels = 3.0 if btag in ("university", "apartments", "dormitory", "residential") else 2.0
-            height = explicit_h if explicit_h else max(4.5, levels * floor_h)
+            if explicit_h:
+                height = explicit_h
+                height_source = "osm"
+            elif not levels_verified and lidar_h is not None:
+                height = lidar_h
+                height_source = "lidar_mase"
+            else:
+                height = max(4.5, levels * floor_h)
+                height_source = "survey" if levels_verified else "estimated"
 
         # Ground elevations around perimeter
         ext_coords = list(poly.exterior.coords)[:-1]
@@ -525,6 +560,7 @@ def main() -> int:
             "layer": parse_float(tags.get("layer"), 0),
             "levels": round(float(levels), 1),
             "height": round(float(top_z - ground_avg), 2),
+            "height_source": height_source,
             "base_z": round(float(base_z), 2),
             "ground_min": round(float(ground_min), 2),
             "ground_max": round(float(ground_max), 2),

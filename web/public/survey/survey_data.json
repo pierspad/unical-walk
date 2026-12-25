@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T19:08:22.267570+00:00",
+  "generated_at": "2026-12-25T22:05:53.824507+00:00",
   "mode": "static",
   "totals": {
     "buildings": 858,
@@ -7,7 +7,7 @@
     "areas": 200,
     "benches": 9,
     "venues": 84,
-    "partial": 1,
+    "partial": 0,
     "complete": 0,
     "lines_total": 0,
     "pois": 14,
@@ -22,18 +22,16 @@
       "status": "empty"
     },
     "w1279361641": {
-      "views_photo": [
-        "SW"
-      ],
+      "views_photo": [],
       "views_traced": [],
       "views_checked": [],
       "lines_count": 0,
-      "status": "partial"
+      "status": "empty"
     }
   },
   "annotations": {
     "version": "1.0.0",
-    "updated_at": "2026-12-25T17:51:32.073394+00:00",
+    "updated_at": "2026-12-25T20:10:58.336841+00:00",
     "buildings": {
       "w1279347773": {
         "views": {},

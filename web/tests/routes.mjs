@@ -11,7 +11,7 @@ const server = await createServer({
     transform(source, id) {
       if (id.endsWith("/src/main.js")) {
         return source.replace("renderer.render(scene, camera);","").replace("renderMinimap3D();","")
-          .replace("await renderer.compileAsync(scene, camera);","") + "\nwindow.walkTest = { keys, look, ominoState, updateOmino, ceilingHeightAt, collision, groundHeightAt, deckAt, setDeckLevel, data: () => manifest };";
+          .replace("await renderer.compileAsync(scene, camera);","") + "\nwindow.walkTest = { keys, look, camera, ominoState, updateOmino, ceilingHeightAt, collision, groundHeightAt, deckAt, setDeckLevel, data: () => manifest };";
       }
     },
   }],
@@ -118,7 +118,7 @@ try {
     actor.camYaw=actor.targetCamYaw=Math.atan2(-dx,-dz);
     actor.vel.set(0,0,0);
     keys.add("KeyW");
-    for (const [speed,min,max] of [["walk",1.3,1.66],["run",4.1,4.81]]) {
+    for (const [speed,min,max] of [["walk",6.8,8.2],["run",17.5,20.2]]) {
       const start=actor.pos.clone();
       for (let i=0;i<60;i++) updateOmino(1/60);
       const distance=Math.hypot(actor.pos.x-start.x,actor.pos.z-start.z);
@@ -126,6 +126,18 @@ try {
       keys.add("ShiftLeft");
     }
     keys.clear();
+    const fovSlider = document.querySelector("#fov-slider");
+    const cam = window.walkTest.camera;
+    if (fovSlider && cam) {
+      fovSlider.value = "120";
+      fovSlider.dispatchEvent(new Event("input"));
+      if (!(cam.fov > 80)) throw Error("FOV 120H did not widen vertical FOV: " + cam.fov);
+      fovSlider.value = "60";
+      fovSlider.dispatchEvent(new Event("input"));
+      if (!(cam.fov < 45)) throw Error("FOV 60H did not narrow vertical FOV: " + cam.fov);
+      fovSlider.value = "90";
+      fovSlider.dispatchEvent(new Event("input"));
+    }
     return stats;
   });
   console.table(results);

@@ -55,6 +55,12 @@ def main():
     def polygon(ring):
         return Polygon([((x-lon)*unit*math.cos(math.radians(lat)),(y-lat)*unit) for x,y in ring])
     osm = [polygon(b["ring"]).buffer(0) for b in campus["buildings"]]
+    bbox_poly = polygon([
+        [bounds["west"], bounds["south"]],
+        [bounds["east"], bounds["south"]],
+        [bounds["east"], bounds["north"]],
+        [bounds["west"], bounds["north"]],
+    ])
     tree = STRtree(osm)
     CACHE.mkdir(parents=True,exist_ok=True)
     index = CACHE / "dataset-links.csv"
@@ -74,15 +80,18 @@ def main():
                 if record["geometry"]["type"] != "Polygon":
                     continue
                 ring = record["geometry"]["coordinates"][0]
-                x,y = ring[0]
-                if not (bounds["west"] <= x <= bounds["east"] and bounds["south"] <= y <= bounds["north"]):
+                xs = [p[0] for p in ring]
+                ys = [p[1] for p in ring]
+                if max(xs) < bounds["west"] or min(xs) > bounds["east"] or max(ys) < bounds["south"] or min(ys) > bounds["north"]:
+                    continue
+                poly = polygon(ring)
+                if not poly.intersects(bbox_poly):
                     continue
                 result["observations"] += 1
                 props = record["properties"]
                 height = props.get("height") or -1
                 result["with_height"] += int(height>0)
                 score = props.get("confidence") or 0
-                poly = polygon(ring)
                 if score<args.min_confidence or not poly.is_valid or poly.area<20:
                     continue
                 # Conservative candidates only. A roof extension or a small

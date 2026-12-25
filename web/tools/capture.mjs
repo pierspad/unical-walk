@@ -49,6 +49,7 @@ const server=await createServer({
       if (hero) camera.position.set(270,194,225);
       else camera.position.set(target.x-distance*Math.sin(t)*Math.sin(a),
         target.y+distance*Math.cos(t),target.z+distance*Math.sin(t)*Math.cos(a));
+      camera.fov = 58;
       camera.lookAt(target);
       camera.updateProjectionMatrix();
       refreshShadow(target,true);

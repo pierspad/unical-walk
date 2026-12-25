@@ -94,7 +94,7 @@ def generate_charuco_a4(
 
     draw.text(
         (mm(ox_mm), mm(oy_mm + board_h_mm + 5.5)),
-        f"STAMPA AL 100% (NO ADATTA ALLA PAGINA) · ChArUco {sq_x}×{sq_y} ({sq_x - 1}×{sq_y - 1} angoli) · quadrati {square_mm:.0f} mm · marker 4x4_50 {marker_mm:.0f} mm",
+        f"FOGLIO C0 · CALIBRAZIONE CAMERA · ChArUco {sq_x}×{sq_y} ({sq_x - 1}×{sq_y - 1} angoli) · {square_mm:.0f} mm · marker 4x4_50 {marker_mm:.0f} mm · STAMPA 100%",
         fill=(0, 0, 0),
         font=f_title,
     )
@@ -132,7 +132,7 @@ def generate_apriltag_a4(tag_id: int, tag_mm: float = 160.0) -> Image.Image:
     )
     im.paste(tag_img, (mm(ox_mm), mm(oy_mm)))
 
-    draw.text((mm(25), mm(18)), f"APRILTAG  tag36h11  ·  ID {tag_id:02d}", fill=(0, 0, 0), font=f_title)
+    draw.text((mm(25), mm(18)), f"FOGLIO M{tag_id:02d}  ·  APRILTAG tag36h11 (ID {tag_id:02d})", fill=(0, 0, 0), font=f_title)
     draw.text((mm(25), mm(28)), f"Lato quadrato nero esterno: {tag_mm:.0f} mm (0.160 m) — STAMPA AL 100%", fill=(60, 60, 60), font=f_sub)
 
     draw.text((mm(25), mm(oy_mm + tag_mm + 24)), "Istruzioni rapide sul campo:", fill=(0, 0, 0), font=load_font(11, bold=True))

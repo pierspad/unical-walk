@@ -18,6 +18,7 @@ OUT_DIR = ROOT / "web" / "public" / "survey"
 ANNOTATIONS_PATH = ROOT / "data" / "ground_truth" / "annotations.json"
 RAW_OSM_PATH = ROOT / "data" / "raw" / "osm_unical.json"
 BUILDINGS_PATH = ROOT / "data" / "processed" / "buildings.json"
+DIRECTORY_PATH = ROOT / "data" / "ground_truth" / "campus_directory.json"
 ROADS_PATH = ROOT / "data" / "processed" / "roads.json"
 AREAS_PATH = ROOT / "data" / "processed" / "areas.json"
 BENCHES_PATH = ROOT / "data" / "processed" / "benches.json"
@@ -95,6 +96,16 @@ def build_campus_map_json() -> dict:
         if lo > max_lon:
             max_lon = lo
 
+    directory = load_json(DIRECTORY_PATH, {"departments": [], "places": []})
+    cubo_to_dept: dict[str, dict] = {}
+    for dept in directory.get("departments", []):
+        for code in dept.get("cubi", []):
+            cubo_to_dept[str(code).strip().upper()] = {
+                "code": dept.get("code", ""),
+                "name": dept.get("name", ""),
+                "aliases": dept.get("aliases", []),
+            }
+
     raw_osm = load_json(RAW_OSM_PATH, None)
     tags_by_id = {e["type"][0]+str(e["id"]):e.get("tags", {}) for e in (raw_osm or {}).get("elements", [])
                   if e["type"] in ("way", "relation")}
@@ -115,11 +126,15 @@ def build_campus_map_json() -> dict:
             ring.append([lo_r, la_r])
         seen_bldg_ids.add(b["id"])
         tags = tags_by_id.get(b["id"], {})
+        label = _short_label(b)
+        dept_info = cubo_to_dept.get(label.strip().upper())
         buildings_out.append({
             "id": b["id"],
-            "name": _short_label(b),
+            "name": label,
             "category": b.get("category", "context"),
             "role": b.get("cubo_role", ""),
+            "department": dept_info["code"] if dept_info else None,
+            "dept_full": dept_info["name"] if dept_info else None,
             "lat": round(clat, 6),
             "lon": round(clon, 6),
             "ground_asl_m": round(ref_elev + float(b.get("ground_avg", b.get("base_z", 20.0))), 1),
@@ -313,6 +328,7 @@ def build_campus_map_json() -> dict:
         "bridge": bridge_spine,
         "pois": pois_out,
         "conflicts": conflicts,
+        "directory": directory.get("departments", []),
     }
 
 

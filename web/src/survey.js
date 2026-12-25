@@ -40,6 +40,12 @@ const els = {
   searchInput: document.querySelector("#search-input"),
   searchResults: document.querySelector("#search-results"),
   btnSave: document.querySelector("#btn-save-local"),
+  btnTriage: document.querySelector("#btn-triage-photos"),
+  triageBadge: document.querySelector("#triage-badge"),
+  cursorCoords: document.querySelector("#cursor-coords"),
+  coveragePill: document.querySelector("#coverage-pill"),
+  btnCopyBldgJson: document.querySelector("#btn-copy-bldg-json"),
+  btnDlBldgJson: document.querySelector("#btn-dl-bldg-json"),
   btnContribute: document.querySelector("#btn-contribute"),
   inputImport: document.querySelector("#input-import-json"),
   toolBuildings: document.querySelector("#tool-buildings"),
@@ -64,9 +70,16 @@ const els = {
   btnAutoAcquire: document.querySelector("#btn-auto-acquire"),
   acquireLabel: document.querySelector("#acquire-label"),
   bName: document.querySelector("#b-name"),
+  bDept: document.querySelector("#b-dept"),
   bCoords: document.querySelector("#b-coords"),
+  bShare3d: document.querySelector("#b-share-3d"),
+  bShareOsm: document.querySelector("#b-share-osm"),
+  bShareGmaps: document.querySelector("#b-share-gmaps"),
+  bShareCopy: document.querySelector("#b-share-copy"),
   compassGrid: document.querySelector("#compass-grid"),
   bLevels: document.querySelector("#b-levels"),
+  bLevelsVerified: document.querySelector("#b-levels-verified"),
+  bLevelsBadge: document.querySelector("#b-levels-badge"),
   bNote: document.querySelector("#b-note"),
   btnCleanup: document.querySelector("#btn-cleanup-media"),
   tracerView: document.querySelector("#tracer-view"),
@@ -251,7 +264,9 @@ async function init() {
   els.modeText.textContent = state.localMode ? "Locale" : "Online";
   els.btnSave.classList.toggle("hidden", !state.localMode);
   els.btnAutoAcquire.classList.toggle("hidden", !state.localMode);
+  els.btnTriage?.classList.toggle("hidden", !state.localMode);
   els.fetchLabel.textContent = state.localMode ? "Scarica Dati Open" : "Scarica region.json";
+  if (state.localMode) refreshTriageBadge();
 
   try {
     if (state.localMode) {
@@ -280,55 +295,178 @@ async function init() {
   }
 
   resetMapView();
+  const qBuilding = params.get("building");
+  const qLat = parseFloat(params.get("lat"));
+  const qLon = parseFloat(params.get("lon"));
+  if (qBuilding) {
+    const target = state.mapData.buildings?.find(
+      (b) => b.id === qBuilding || b.name.toLowerCase() === qBuilding.toLowerCase()
+    );
+    if (target) {
+      state.view.cx = target.lon;
+      state.view.cy = target.lat;
+      state.view.scale = Math.max(state.view.scale, 260000);
+      openDrawer(target);
+    }
+  } else if (Number.isFinite(qLat) && Number.isFinite(qLon)) {
+    state.view.cx = qLon;
+    state.view.cy = qLat;
+    state.view.scale = Math.max(state.view.scale, 180000);
+    drawMap();
+  }
   if (els.searchInput.value) runSearch(els.searchInput.value);
 }
 
-// --- Search (buildings + named venues + POIs) ---
+// --- Built-in UniCal Department <-> Cubo lookup (merged with campus_map.json directory) ---
+const BUILTIN_DEPTS = [
+  { code: "DISPES", name: "Scienze Politiche e Sociali", aliases: ["politiche", "sociali", "sociologia"], cubi: ["0B", "1A", "1B", "11C", "11D"] },
+  { code: "DESF", name: "Economia, Statistica e Finanza", aliases: ["economia", "statistica", "finanza"], cubi: ["0C", "1C", "1D", "3D"] },
+  { code: "DISAG", name: "Scienze Aziendali e Giuridiche", aliases: ["giurisprudenza", "aziendale", "legge"], cubi: ["3A", "3B", "3C"] },
+  { code: "DiBEST", name: "Biologia, Ecologia e Scienze della Terra", aliases: ["biologia", "ecologia", "geologia"], cubi: ["4A", "4B", "4C", "4D", "6B", "6C", "12B", "14B", "15A", "15B"] },
+  { code: "CTC", name: "Chimica e Tecnologie Chimiche", aliases: ["chimica"], cubi: ["12C", "12D", "14C", "14D", "15C", "15D", "17C", "17D", "18D"] },
+  { code: "DiCES", name: "Culture, Educazione e Società", aliases: ["educazione", "pedagogia", "dies"], cubi: ["18B", "20A", "20B"] },
+  { code: "DISU", name: "Studi Umanistici", aliases: ["lettere", "filosofia", "umanistici", "storia", "lingue"], cubi: ["17B", "18C", "21B", "27B", "28A", "28B", "28C", "28D"] },
+  { code: "Fisica", name: "Dipartimento di Fisica", aliases: ["fisica", "astrofisica"], cubi: ["30C", "30D", "31C", "31D", "33B", "33C"] },
+  { code: "DeMaCS", name: "Matematica e Informatica", aliases: ["informatica", "matematica", "demacs"], cubi: ["30A", "30B", "31A", "31B"] },
+  { code: "DINCI", name: "Ingegneria Civile", aliases: ["civile", "architettura"], cubi: ["37B", "38B", "38C", "38D", "38E", "39B", "41Z", "42B", "44B", "45B", "46B"] },
+  { code: "DIMES", name: "Ingegneria Informatica, Elettronica e Sistemistica", aliases: ["elettronica", "ingegneria informatica", "automazione"], cubi: ["39C", "41B", "41C", "41D", "42C", "42D", "44Z"] },
+  { code: "DIMEG", name: "Ingegneria Meccanica, Energetica e Gestionale", aliases: ["imeg", "meccanica", "gestionale", "energetica"], cubi: ["44C", "44D", "45C", "45D", "46C"] },
+  { code: "DIAM", name: "Ingegneria dell'Ambiente", aliases: ["ambiente", "ambientale"], cubi: ["8C", "9C", "41A", "42A", "44A", "45A"] },
+  { code: "DiFSA", name: "Farmacia e Scienze della Salute", aliases: ["farmacia", "nutrizione", "medicina", "polifunzionale"], cubi: ["Polifunzionale"] },
+];
+
+function normText(s) {
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+function getDeptForBuilding(b) {
+  if (b?.department) return { code: b.department, name: b.dept_full || b.department };
+  const dirs = state.mapData?.directory?.length ? state.mapData.directory : BUILTIN_DEPTS;
+  const key = String(b?.name || "").trim().toUpperCase();
+  const d = dirs.find((x) => (x.cubi || []).some((c) => String(c).toUpperCase() === key));
+  return d ? { code: d.code, name: d.name } : null;
+}
+
+// --- Enhanced Search (buildings, departments, aliases, venues, roads, coordinates) ---
+let searchHits = [];
+let searchIdx = -1;
+
+function selectSearchHit(item) {
+  if (!item) return;
+  if (state.tracerOpen) closeTracer();
+  setMapMode("buildings");
+  state.view.cx = item.lon;
+  state.view.cy = item.lat;
+  state.view.scale = Math.max(state.view.scale, item.building ? 285000 : 145000);
+  els.searchResults.classList.add("hidden");
+  els.searchInput.value = item.label;
+  if (item.building) openDrawer(item.building);
+  else drawMap();
+}
+
 function runSearch(query) {
-  const q = query.trim().toLowerCase();
+  const qRaw = query.trim();
+  const q = normText(qRaw);
+  searchHits = [];
+  searchIdx = -1;
   if (!q || !state.mapData) {
     els.searchResults.classList.add("hidden");
     return;
   }
-  const hits = [];
+
+  // Direct coordinate jump (e.g. "39.3632, 16.2264")
+  const coordMatch = qRaw.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+  if (coordMatch) {
+    const lat = parseFloat(coordMatch[1]);
+    const lon = parseFloat(coordMatch[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      searchHits.push({ kind: "Coord", label: `${lat.toFixed(6)}, ${lon.toFixed(6)}`, lat, lon, building: null, score: 100 });
+    }
+  }
+
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const dirs = state.mapData.directory?.length ? state.mapData.directory : BUILTIN_DEPTS;
+  const deptByCubo = new Map();
+  for (const d of dirs) {
+    for (const c of d.cubi || []) deptByCubo.set(String(c).toUpperCase(), d);
+  }
+
+  const scoreMatch = (primary, extra = "") => {
+    const p = normText(primary);
+    const hay = `${p} ${normText(extra)}`;
+    if (!tokens.every((t) => hay.includes(t))) return 0;
+    if (p === q) return 90;
+    if (p.startsWith(q)) return 70;
+    if (p.includes(q)) return 50;
+    return 30;
+  };
+
   for (const b of state.mapData.buildings || []) {
-    if (b.name.toLowerCase().includes(q) || b.id.toLowerCase().includes(q)) {
-      hits.push({ kind: b.category === "cubo" ? "Cubo" : "Edificio", label: b.name, lat: b.lat, lon: b.lon, building: b });
+    const d = deptByCubo.get(String(b.name || "").trim().toUpperCase());
+    const extra = `${b.id} ${b.department || d?.code || ""} ${b.dept_full || d?.name || ""} ${(d?.aliases || []).join(" ")}`;
+    const sc = scoreMatch(b.name, extra);
+    if (sc > 0) {
+      searchHits.push({
+        kind: d ? d.code : b.category === "cubo" ? "Cubo" : "Edificio",
+        label: b.name,
+        lat: b.lat,
+        lon: b.lon,
+        building: b,
+        score: sc + (b.category === "cubo" ? 5 : 0),
+      });
     }
-    if (hits.length >= 12) break;
   }
-  if (hits.length < 14) {
-    for (const v of state.mapData.venues || []) {
-      if (v.name.toLowerCase().includes(q)) {
-        hits.push({ kind: v.kind, label: v.name, lat: v.lat, lon: v.lon, building: null });
-      }
-      if (hits.length >= 14) break;
+
+  for (const v of state.mapData.venues || []) {
+    const sc = scoreMatch(v.name, v.kind || "");
+    if (sc > 0) {
+      searchHits.push({ kind: v.kind, label: v.name, lat: v.lat, lon: v.lon, building: null, score: sc + 2 });
     }
   }
-  if (!hits.length) {
+
+  const seenRoads = new Set();
+  for (const r of state.mapData.roads || []) {
+    if (!r.name || seenRoads.has(r.name)) continue;
+    const sc = scoreMatch(r.name, r.kind || "");
+    if (sc > 0 && r.line?.length) {
+      seenRoads.add(r.name);
+      const mid = r.line[Math.floor(r.line.length / 2)];
+      searchHits.push({ kind: r.kind === "footway" ? "Vialetto" : "Via", label: r.name, lat: mid[1], lon: mid[0], building: null, score: sc - 5 });
+    }
+  }
+
+  searchHits.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label, "it"));
+  searchHits = searchHits.slice(0, 18);
+
+  if (!searchHits.length) {
     els.searchResults.innerHTML = `<div class="sr-item"><span class="sr-kind">Nessun risultato</span></div>`;
   } else {
-    els.searchResults.innerHTML = hits
+    els.searchResults.innerHTML = searchHits
       .map((h, i) => `<button class="sr-item" type="button" data-hi="${i}"><span>${h.label}</span><span class="sr-kind">${h.kind}</span></button>`)
       .join("");
     els.searchResults.querySelectorAll("[data-hi]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const item = hits[Number(btn.dataset.hi)];
-        if (state.tracerOpen) closeTracer();
-        setMapMode("buildings");
-        state.view.cx = item.lon;
-        state.view.cy = item.lat;
-        state.view.scale = Math.max(state.view.scale, item.building ? 285000 : 130000);
-        els.searchResults.classList.add("hidden");
-        els.searchInput.value = item.label;
-        if (item.building) openDrawer(item.building);
-        else drawMap();
-      });
+      btn.addEventListener("click", () => selectSearchHit(searchHits[Number(btn.dataset.hi)]));
     });
   }
   els.searchResults.classList.remove("hidden");
 }
+
 els.searchInput.addEventListener("input", () => runSearch(els.searchInput.value));
+els.searchInput.addEventListener("keydown", (e) => {
+  if (!searchHits.length || els.searchResults.classList.contains("hidden")) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    searchIdx = e.key === "ArrowDown"
+      ? (searchIdx + 1) % searchHits.length
+      : (searchIdx - 1 + searchHits.length) % searchHits.length;
+    els.searchResults.querySelectorAll(".sr-item").forEach((el, i) => {
+      el.classList.toggle("kbd-active", i === searchIdx);
+    });
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    selectSearchHit(searchHits[searchIdx >= 0 ? searchIdx : 0]);
+  }
+});
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".search-wrap")) els.searchResults.classList.add("hidden");
 });
@@ -432,8 +570,39 @@ document.querySelector("#clear-ortho").onclick=()=>{
   byId("ortho-panel").classList.add("hidden");
   drawMap();
 };
+function updateCoveragePill() {
+  if (!els.coveragePill || !state.mapData) return;
+  const bldgs = state.mapData.buildings || [];
+  let photos = 0;
+  let traced = 0;
+  let verifiedLevels = 0;
+  for (const b of bldgs) {
+    const st = buildingStatus(b.id);
+    if (st.photoCount > 0) photos++;
+    if (st.tracedCount > 0) traced++;
+    if (state.annotations.buildings?.[b.id]?.levels_verified) verifiedLevels++;
+  }
+  const suffix = state.highlightMissing ? " · Filtro cubi da verificare ATTIVO" : "";
+  els.coveragePill.textContent = `${bldgs.length} edifici · ${photos} foto · ${traced} tracciati · ${verifiedLevels} piani verificati${suffix}`;
+  els.coveragePill.classList.toggle("active", Boolean(state.highlightMissing));
+}
+els.coveragePill?.addEventListener("click", () => {
+  state.highlightMissing = !state.highlightMissing;
+  updateCoveragePill();
+  drawMap();
+});
+
+function syncLevelsBadge(rec) {
+  if (!els.bLevelsBadge || !els.bLevelsVerified) return;
+  const ok = Boolean(rec?.levels_verified);
+  els.bLevelsVerified.checked = ok;
+  els.bLevelsBadge.textContent = ok ? "Verificato" : "Stimato";
+  els.bLevelsBadge.classList.toggle("verified", ok);
+}
+
 function drawMap() {
   if (!state.mapData || state.tracerOpen) return;
+  updateCoveragePill();
   const { dpr, rw, rh } = syncCanvas(els.mapCanvas);
   const ctx = els.mapCanvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -469,9 +638,10 @@ function drawMap() {
     for (const [lo, la, mapped, source] of state.mapData.trees || []) {
       const [x,y] = llToPx(lo, la, rw, rh);
       if (x < 0 || y < 0 || x > rw || y > rh) continue;
-      ctx.fillStyle = mapped ? "#62ce92" : source==="worldcover" ? "#578454b3" : "#25513f99";
+      const r = Math.min(mapped ? 5.2 : 3.8, Math.max(mapped ? 2 : 1, state.view.scale * 0.000016));
+      ctx.fillStyle = mapped ? "rgba(98, 206, 146, 0.56)" : source==="worldcover" ? "#57845488" : "#25513f77";
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(mapped ? 2 : 1, state.view.scale * 0.000022), 0, Math.PI*2);
+      ctx.arc(x, y, r, 0, Math.PI*2);
       ctx.fill();
     }
   }
@@ -524,6 +694,8 @@ function drawMap() {
   }
 
   // 4. ALL real buildings
+  const placedLabels = [];
+  const labelHits = (box) => placedLabels.some((p) => !(box.x1 < p.x0 || box.x0 > p.x1 || box.y1 < p.y0 || box.y0 > p.y1));
   for (const b of state.mapData.buildings || []) {
     if (!b.ring?.length) continue;
     const st = buildingStatus(b.id).status;
@@ -552,13 +724,24 @@ function drawMap() {
       ctx.strokeStyle = isSel ? "#da5f49" : "rgba(100,116,139,0.30)";
     }
     ctx.fill();
-    ctx.lineWidth = isSel ? 2.4 : isHov ? 1.6 : 1;
+    const needsCheck = state.highlightMissing && b.category === "cubo" && !state.annotations.buildings?.[b.id]?.levels_verified;
+    if (needsCheck && !isSel) {
+      ctx.strokeStyle = "#e6a93c";
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([4, 3]);
+    } else {
+      ctx.lineWidth = isSel ? 2.4 : isHov ? 1.6 : 1;
+      ctx.setLineDash([]);
+    }
     ctx.stroke();
+    ctx.setLineDash([]);
 
     if (state.view.scale > 95000 && (b.category === "cubo" || isSel || isHov)) {
       const [cx, cy] = llToPx(b.lon, b.lat, rw, rh);
       ctx.font = `${isSel ? "700" : "500"} 10px Inter, system-ui, sans-serif`;
-      ctx.fillStyle = isSel ? "#fff" : "rgba(238,242,246,0.82)";
+      const tw = ctx.measureText(b.name).width;
+      placedLabels.push({ x0: cx - tw * 0.5 - 3, y0: cy - 7, x1: cx + tw * 0.5 + 3, y1: cy + 7 });
+      ctx.fillStyle = isSel ? "#fff" : "rgba(238,242,246,0.90)";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(b.name, cx, cy);
@@ -591,12 +774,16 @@ function drawMap() {
         ctx.font = "500 10px Inter, system-ui, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = "rgba(11, 15, 20, 0.82)";
         const shortName = v.name.length > 26 ? `${v.name.slice(0, 25)}…` : v.name;
         const tw = ctx.measureText(shortName).width;
-        ctx.fillRect(x + 5, y - 7, tw + 6, 14);
-        ctx.fillStyle = "rgba(226, 232, 240, 0.88)";
-        ctx.fillText(shortName, x + 8, y + 0.5);
+        const box = { x0: x + 5, y0: y - 7, x1: x + 11 + tw, y1: y + 7 };
+        if (!labelHits(box)) {
+          placedLabels.push(box);
+          ctx.fillStyle = "rgba(11, 15, 20, 0.82)";
+          ctx.fillRect(box.x0, box.y0, tw + 6, 14);
+          ctx.fillStyle = "rgba(226, 232, 240, 0.88)";
+          ctx.fillText(shortName, x + 8, y + 0.5);
+        }
       }
     }
   }
@@ -622,6 +809,29 @@ function openDrawer(b) {
   state.selectedId = b.id;
   const rec = ensureBuildingRecord(b.id);
   els.bName.textContent = b.name;
+  const dept = getDeptForBuilding(b);
+  if (els.bDept) {
+    els.bDept.textContent = dept ? `${dept.code} · ${dept.name}` : "";
+    els.bDept.classList.toggle("hidden", !dept);
+  }
+  if (els.bShare3d) {
+    const base3d = window.location.port === "5174" ? "http://127.0.0.1:5173/unical-walk/" : "./";
+    els.bShare3d.href = `${base3d}?lat=${b.lat.toFixed(6)}&lon=${b.lon.toFixed(6)}&mode=orbit`;
+  }
+  if (els.bShareOsm) {
+    els.bShareOsm.href = `https://www.openstreetmap.org/?mlat=${b.lat.toFixed(6)}&mlon=${b.lon.toFixed(6)}#map=18/${b.lat.toFixed(6)}/${b.lon.toFixed(6)}`;
+  }
+  if (els.bShareGmaps) {
+    els.bShareGmaps.href = `https://www.google.com/maps/search/?api=1&query=${b.lat.toFixed(6)},${b.lon.toFixed(6)}`;
+  }
+  if (els.bShareCopy) {
+    els.bShareCopy.onclick = () => {
+      const shareUrl = new URL(window.location.href);
+      shareUrl.search = "";
+      shareUrl.searchParams.set("building", b.name);
+      copyText(shareUrl.toString(), `Link di ${b.name} copiato`);
+    };
+  }
   const info = [`${b.lat.toFixed(5)}, ${b.lon.toFixed(5)}`, `${Math.round(b.area_m2)} m²`];
   if (b.extra_osm) info.push("Sagoma OSM senza volume standard");
   else info.push(`Terreno ≈ ${b.ground_asl_m} m s.l.m.`, `Altezza modello ≈ ${b.height_m} m`);
@@ -630,6 +840,7 @@ function openDrawer(b) {
   els.bCoords.textContent = info.join(" · ");
   els.bLevels.value = rec.levels ?? "";
   els.bLevels.placeholder = b.levels ? `${b.levels} nel modello · da verificare` : "Da rilevare";
+  syncLevelsBadge(rec);
   els.bNote.value = rec.notes || "";
 
   els.compassGrid.innerHTML = COMPASS.map((c) => {
@@ -677,7 +888,19 @@ els.bLevels.addEventListener("input", () => {
   if (!state.selectedId) return;
   const rec = ensureBuildingRecord(state.selectedId);
   rec.levels = els.bLevels.value === "" ? null : parseInt(els.bLevels.value, 10);
+  if (rec.levels === null) rec.levels_verified = false;
+  syncLevelsBadge(rec);
   persistLocal();
+  updateCoveragePill();
+});
+els.bLevelsVerified?.addEventListener("change", () => {
+  if (!state.selectedId) return;
+  const rec = ensureBuildingRecord(state.selectedId);
+  rec.levels_verified = Boolean(els.bLevelsVerified.checked);
+  syncLevelsBadge(rec);
+  persistLocal();
+  updateCoveragePill();
+  drawMap();
 });
 els.bNote.addEventListener("input", () => {
   if (!state.selectedId) return;
@@ -685,6 +908,85 @@ els.bNote.addEventListener("input", () => {
   rec.notes = els.bNote.value;
   persistLocal();
 });
+
+function buildingPayload(b) {
+  const origin = state.mapData?.origin || { lat: 39.3622, lon: 16.226 };
+  const [east, south] = toWorld([b.lon, b.lat], origin);
+  const rawAnn = state.annotations.buildings?.[b.id] || null;
+  const ann = rawAnn && !state.localMode
+    ? JSON.parse(JSON.stringify(rawAnn, (k, v) => (k === "photo" ? undefined : v)))
+    : rawAnn;
+  return {
+    id: b.id,
+    name: b.name,
+    category: b.category,
+    role: b.role || "",
+    coordinates: {
+      lat: b.lat,
+      lon: b.lon,
+      origin,
+      local_enu_m: [Number(east.toFixed(2)), Number((-south).toFixed(2))],
+    },
+    elevation: {
+      ground_asl_m: b.ground_asl_m ?? null,
+      ground_local_m: b.ground_m ?? null,
+      height_m: b.height_m ?? null,
+      top_asl_m: b.ground_asl_m != null && b.height_m != null ? Number((b.ground_asl_m + b.height_m).toFixed(1)) : null,
+      levels_model: b.levels ?? null,
+      osm_levels: b.osm_levels ?? null,
+      osm_height: b.osm_height ?? null,
+    },
+    geometry: {
+      area_m2: b.area_m2 ?? null,
+      radius_m: b.radius_m ?? null,
+      ring_lonlat: b.ring || [],
+      footprint_m: b.footprint_m || null,
+    },
+    orbital_views: COMPASS.map((c) => computePose(b, c.dir, c.heading)),
+    annotation: ann,
+  };
+}
+
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMsg);
+  } catch {
+    toast("Copia negli appunti non disponibile");
+  }
+}
+
+els.btnCopyBldgJson?.addEventListener("click", () => {
+  const b = getBuilding(state.selectedId);
+  if (!b) return;
+  copyText(JSON.stringify(buildingPayload(b), null, 2), `JSON di ${b.name} copiato`);
+});
+
+els.btnDlBldgJson?.addEventListener("click", () => {
+  const b = getBuilding(state.selectedId);
+  if (!b) return;
+  const safe = String(b.name || b.id).toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_|_$/g, "") || b.id;
+  const blob = new Blob([JSON.stringify(buildingPayload(b), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${safe}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast(`Scaricato ${safe}.json`);
+});
+
+function copyCursorCoordsJson() {
+  if (!state.cursorLL || !state.mapData?.origin) return;
+  const [x, z] = toWorld([state.cursorLL.lon, state.cursorLL.lat], state.mapData.origin);
+  const payload = {
+    lat: Number(state.cursorLL.lat.toFixed(6)),
+    lon: Number(state.cursorLL.lon.toFixed(6)),
+    origin: state.mapData.origin,
+    local_enu_m: [Number(x.toFixed(2)), Number((-z).toFixed(2))],
+  };
+  copyText(JSON.stringify(payload, null, 2), "Coordinate JSON copiate");
+}
+els.cursorCoords?.addEventListener("click", copyCursorCoordsJson);
 
 document.querySelector("#start-earth").onclick = () => {
   const b = getBuilding(state.selectedId);
@@ -816,7 +1118,19 @@ window.addEventListener("pointermove", (e) => {
     return;
   }
 
-  if (!state.tracerOpen && state.mode === "buildings" && e.target === els.mapCanvas) {
+  if (!state.tracerOpen && !triage.open && e.target === els.mapCanvas && state.mapData?.origin) {
+    const [lon, lat] = pxToLl(mx, my, rect.width, rect.height);
+    state.cursorLL = { lon, lat };
+    if (els.cursorCoords) {
+      const [ex, ez] = toWorld([lon, lat], state.mapData.origin);
+      const enuE = `${ex >= 0 ? "+" : ""}${ex.toFixed(1)}m`;
+      const enuN = `${-ez >= 0 ? "+" : ""}${(-ez).toFixed(1)}m`;
+      els.cursorCoords.textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)} · E ${enuE}, N ${enuN}`;
+      els.cursorCoords.classList.remove("hidden");
+    }
+  }
+
+  if (!state.tracerOpen && !triage.open && state.mode === "buildings" && e.target === els.mapCanvas) {
     const [lon, lat] = pxToLl(mx, my, rect.width, rect.height);
     const hit = hitTestBuilding(lon, lat);
     const nextId = hit?.id || null;
@@ -1518,8 +1832,304 @@ window.addEventListener("resize", () => {
   drawTracer();
 });
 
+// --- Local-Only Photo Triage View ---
+const triage = { open: false, items: [], filter: "pending", index: 0, busy: false };
+const triageEls = {
+  view: document.querySelector("#triage-view"),
+  back: document.querySelector("#triage-back"),
+  filters: document.querySelector("#triage-filters"),
+  counter: document.querySelector("#triage-counter"),
+  uploadInput: document.querySelector("#triage-upload-input"),
+  uploadPano: document.querySelector("#triage-upload-pano"),
+  img: document.querySelector("#triage-img"),
+  empty: document.querySelector("#triage-empty"),
+  emptyMsg: document.querySelector("#triage-empty-msg"),
+  filename: document.querySelector("#triage-filename"),
+  source: document.querySelector("#triage-source"),
+  res: document.querySelector("#triage-res"),
+  coords: document.querySelector("#triage-coords"),
+  heading: document.querySelector("#triage-heading"),
+  building: document.querySelector("#triage-building"),
+  status: document.querySelector("#triage-status"),
+  focusMap: document.querySelector("#triage-focus-map"),
+  copyJson: document.querySelector("#triage-copy-json"),
+  prev: document.querySelector("#triage-prev"),
+  skip: document.querySelector("#triage-skip"),
+  approve: document.querySelector("#triage-approve"),
+  del: document.querySelector("#triage-delete"),
+};
+
+function updateTriageBadge(pendingCount) {
+  if (!els.triageBadge) return;
+  const n = pendingCount ?? triage.items.filter((it) => it.status === "pending").length;
+  els.triageBadge.textContent = String(n);
+  els.triageBadge.classList.toggle("hidden", !state.localMode || n <= 0);
+}
+
+async function refreshTriageBadge() {
+  if (!state.localMode) return;
+  try {
+    const r = await fetch(`${state.apiBase}/api/local-photos`, { signal: AbortSignal.timeout(2500) });
+    if (!r.ok) return;
+    const res = await r.json();
+    if (res.ok && res.counts) updateTriageBadge(res.counts.pending);
+  } catch {
+    // non-fatal
+  }
+}
+
+function filteredTriageItems() {
+  const f = triage.filter;
+  if (f === "all") return triage.items;
+  if (f === "pending" || f === "approved") return triage.items.filter((it) => it.status === f);
+  return triage.items.filter((it) => it.scope === f);
+}
+
+function currentTriageItem() {
+  const list = filteredTriageItems();
+  if (!list.length) return null;
+  triage.index = Math.min(Math.max(0, triage.index), list.length - 1);
+  return list[triage.index];
+}
+
+function renderTriage() {
+  if (!triage.open) return;
+  updateTriageBadge();
+  const list = filteredTriageItems();
+  const item = currentTriageItem();
+  triageEls.counter.textContent = list.length ? `${triage.index + 1} / ${list.length}` : "0 / 0";
+  triageEls.filters?.querySelectorAll("[data-tfilter]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tfilter === triage.filter);
+  });
+
+  const hasItem = Boolean(item);
+  triageEls.prev.disabled = !hasItem || list.length <= 1 || triage.busy;
+  triageEls.skip.disabled = !hasItem || list.length <= 1 || triage.busy;
+  triageEls.approve.disabled = !hasItem || triage.busy;
+  triageEls.del.disabled = !hasItem || triage.busy;
+  triageEls.focusMap.disabled = !hasItem || (item.lat == null && !item.nearest_building);
+  triageEls.copyJson.disabled = !hasItem;
+
+  if (!item) {
+    triageEls.img.classList.add("hidden");
+    triageEls.img.removeAttribute("src");
+    triageEls.empty.classList.remove("hidden");
+    triageEls.emptyMsg.textContent =
+      triage.filter === "pending"
+        ? "Ottimo lavoro: nessuna foto da rivedere!"
+        : "Nessuna foto in questo filtro.";
+    triageEls.filename.textContent = "—";
+    triageEls.source.textContent = "—";
+    triageEls.res.textContent = "—";
+    triageEls.res.classList.remove("warn");
+    triageEls.coords.textContent = "—";
+    triageEls.heading.textContent = "—";
+    triageEls.building.textContent = "—";
+    triageEls.status.textContent = "—";
+    return;
+  }
+
+  triageEls.empty.classList.add("hidden");
+  triageEls.img.classList.remove("hidden");
+  triageEls.filename.textContent = item.filename || item.path;
+  triageEls.source.textContent = `${item.scope}${item.is_pano ? " · 360°" : ""} · ${item.license || "—"}`;
+  triageEls.res.textContent = "Caricamento...";
+  triageEls.res.classList.remove("warn");
+  triageEls.coords.textContent =
+    item.lat != null && item.lon != null ? `${item.lat.toFixed(6)}, ${item.lon.toFixed(6)}` : "Assenti";
+  triageEls.heading.textContent = item.compass_angle != null ? `${item.compass_angle}°` : (item.dir || "—");
+  triageEls.building.textContent = item.nearest_building
+    ? `${item.nearest_building.name} (${item.nearest_building.dist_m} m)`
+    : "Nessuno nel raggio";
+  triageEls.status.textContent = item.status === "approved" ? "Approvata" : "Da rivedere";
+  triageEls.approve.textContent = item.status === "approved" ? "↺ Rimetti in coda (A)" : "✓ Va bene (A)";
+
+  const url = `${state.apiBase}/api/photo/${encodeURIComponent(item.path)}`;
+  triageEls.img.onload = () => {
+    const w = triageEls.img.naturalWidth;
+    const h = triageEls.img.naturalHeight;
+    const low = w < 1024 || h < 576;
+    triageEls.res.textContent = `${w} × ${h} px${low ? " · bassa risoluzione" : ""}`;
+    triageEls.res.classList.toggle("warn", low);
+  };
+  triageEls.img.onerror = () => {
+    triageEls.res.textContent = "Errore caricamento immagine";
+    triageEls.res.classList.add("warn");
+  };
+  triageEls.img.src = url;
+}
+
+async function openTriage(jumpToId = null) {
+  if (!state.localMode) return;
+  if (state.tracerOpen) closeTracer();
+  triage.open = true;
+  triageEls.view.classList.remove("hidden");
+  try {
+    const r = await fetch(`${state.apiBase}/api/local-photos`);
+    const res = await r.json();
+    if (!r.ok || !res.ok) throw new Error(res.error || "Errore lettura foto locali");
+    triage.items = res.items || [];
+    if (jumpToId) {
+      triage.filter = "all";
+      const idx = filteredTriageItems().findIndex((it) => it.id === jumpToId);
+      triage.index = idx >= 0 ? idx : 0;
+    } else {
+      triage.index = 0;
+    }
+    renderTriage();
+  } catch (err) {
+    toast(String(err.message || err));
+  }
+}
+
+function closeTriage() {
+  triage.open = false;
+  triageEls.view.classList.add("hidden");
+  triageEls.img.removeAttribute("src");
+  drawMap();
+}
+
+async function decideTriage(action) {
+  if (triage.busy) return;
+  const item = currentTriageItem();
+  if (!item) return;
+  const finalAction = action === "approve" && item.status === "approved" ? "unapprove" : action;
+  triage.busy = true;
+  renderTriage();
+  try {
+    const r = await fetch(`${state.apiBase}/api/local-photos/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: finalAction, id: item.id, path: item.path, scope: item.scope }),
+    });
+    const res = await r.json();
+    if (!r.ok || !res.ok) throw new Error(res.error || "Operazione fallita");
+    if (finalAction === "delete") {
+      triage.items = triage.items.filter((it) => it.id !== item.id);
+      if (item.scope === "building" && item.building_id && item.dir) {
+        if (state.localViews[item.building_id]) delete state.localViews[item.building_id][item.dir];
+        const vrec = state.annotations.buildings?.[item.building_id]?.views?.[item.dir];
+        if (vrec?.photo === item.path) delete vrec.photo;
+      } else {
+        for (const brec of Object.values(state.annotations.buildings || {})) {
+          for (const vrec of Object.values(brec?.views || {})) {
+            if (vrec?.photo === item.path) delete vrec.photo;
+          }
+        }
+      }
+      toast(`Eliminata ${item.filename}`);
+    } else {
+      item.status = res.status;
+      if (finalAction === "approve" && triage.filter !== "pending") triage.index++;
+      toast(finalAction === "approve" ? "Approvata" : "Rimessa in coda");
+    }
+  } catch (err) {
+    toast(String(err.message || err));
+  } finally {
+    triage.busy = false;
+    renderTriage();
+  }
+}
+
+els.btnTriage?.addEventListener("click", () => openTriage());
+triageEls.back?.addEventListener("click", closeTriage);
+triageEls.filters?.querySelectorAll("[data-tfilter]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    triage.filter = btn.dataset.tfilter;
+    triage.index = 0;
+    renderTriage();
+  });
+});
+triageEls.prev?.addEventListener("click", () => {
+  const n = filteredTriageItems().length;
+  if (n > 0) {
+    triage.index = (triage.index - 1 + n) % n;
+    renderTriage();
+  }
+});
+triageEls.skip?.addEventListener("click", () => {
+  const n = filteredTriageItems().length;
+  if (n > 0) {
+    triage.index = (triage.index + 1) % n;
+    renderTriage();
+  }
+});
+triageEls.approve?.addEventListener("click", () => decideTriage("approve"));
+triageEls.del?.addEventListener("click", () => decideTriage("delete"));
+triageEls.copyJson?.addEventListener("click", () => {
+  const item = currentTriageItem();
+  if (!item) return;
+  copyText(JSON.stringify(item, null, 2), "JSON foto copiato");
+});
+triageEls.focusMap?.addEventListener("click", () => {
+  const item = currentTriageItem();
+  if (!item) return;
+  const b = item.nearest_building ? getBuilding(item.nearest_building.id) : null;
+  const lat = item.lat ?? b?.lat;
+  const lon = item.lon ?? b?.lon;
+  closeTriage();
+  if (lat != null && lon != null) {
+    state.view.cx = lon;
+    state.view.cy = lat;
+    state.view.scale = Math.max(state.view.scale, 220000);
+  }
+  if (b) openDrawer(b);
+  else drawMap();
+});
+triageEls.uploadInput?.addEventListener("change", async (e) => {
+  const files = [...(e.target.files || [])];
+  e.target.value = "";
+  if (!files.length || !state.localMode) return;
+  const isPano = Boolean(triageEls.uploadPano?.checked);
+  const selectedBldg = getBuilding(state.selectedId);
+  let lastId = null;
+  let count = 0;
+  for (const file of files) {
+    if (!file.type.startsWith("image/")) continue;
+    try {
+      const dataUrl = await asUrl(file);
+      const r = await fetch(`${state.apiBase}/api/local-photos/upload`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: file.name,
+          data_url: dataUrl,
+          is_pano: isPano,
+          building_id: selectedBldg?.id || "",
+          lat: selectedBldg?.lat ?? null,
+          lon: selectedBldg?.lon ?? null,
+        }),
+      });
+      const res = await r.json();
+      if (!r.ok || !res.ok) throw new Error(res.error || "Upload fallito");
+      lastId = res.item?.id || null;
+      count++;
+    } catch (err) {
+      toast(String(err.message || err));
+    }
+  }
+  if (count) {
+    toast(`Caricate ${count} foto in locale`);
+    await openTriage(lastId);
+  }
+});
+
 window.addEventListener("keydown", (e) => {
   if (document.querySelector("#preview").open) return;
+  const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+  if (triage.open) {
+    if (e.key === "Escape") return closeTriage();
+    if (inInput) return;
+    if (e.key === "ArrowLeft") return triageEls.prev.click();
+    if (e.key === "ArrowRight" || e.code === "KeyS") return triageEls.skip.click();
+    if (e.code === "KeyA" || e.key === "Enter") return decideTriage("approve");
+    if (e.code === "KeyD" || e.key === "Delete") return decideTriage("delete");
+    return;
+  }
+  if (!inInput && !state.tracerOpen && e.code === "KeyC" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    copyCursorCoordsJson();
+    return;
+  }
   if (e.key === "Escape") {
     if (!els.contribModal.classList.contains("hidden")) {
       els.contribModal.classList.add("hidden");

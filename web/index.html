@@ -105,6 +105,25 @@
           <summary>Visuale, luce e qualità</summary>
           <div class="details-body">
             <div>
+              <div class="section-label">FOV: <strong id="fov-label">120° H (89° V)</strong></div>
+              <div class="btn-row five" id="fov-presets">
+                <button type="button" data-fov="60">60°</button>
+                <button type="button" data-fov="75">75°</button>
+                <button type="button" data-fov="90">90°</button>
+                <button type="button" data-fov="105">105°</button>
+                <button type="button" data-fov="120" class="active">120°</button>
+              </div>
+              <input id="fov-slider" type="range" min="45" max="120" step="1" value="120" />
+            </div>
+            <div>
+              <div class="section-label">Camminata: <strong id="walk-speed-label">8.0 m/s</strong></div>
+              <input id="walk-speed-slider" type="range" min="1.0" max="15.0" step="0.5" value="8.0" />
+            </div>
+            <div>
+              <div class="section-label">Corsa (Shift): <strong id="run-speed-label">20.0 m/s</strong></div>
+              <input id="run-speed-slider" type="range" min="5.0" max="35.0" step="0.5" value="20.0" />
+            </div>
+            <div>
               <div class="section-label">Sensibilità: <strong id="sens-label">1.0×</strong></div>
               <input id="sens-slider" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
             </div>
@@ -120,6 +139,7 @@
               <div class="section-label">Sole: <strong id="sun-label">16:30</strong></div>
               <input id="sun-slider" type="range" min="7" max="19.5" step="0.1" value="16.5" />
             </div>
+            <button id="reset-view-prefs" class="mini-btn" type="button">Ripristina predefiniti</button>
           </div>
         </details>
         <details class="hud-details">
@@ -130,6 +150,7 @@
             </div>
             <div class="stats">
               <span>Triangoli <strong id="stat-tris">—</strong></span>
+              <span>Draw <strong id="stat-calls">—</strong></span>
               <span>FPS <strong id="stat-fps">—</strong></span>
             </div>
           </div>
@@ -137,6 +158,10 @@
 
         <div id="survey-status"></div>
         <button id="export-survey" class="mini-btn hidden">Esporta rilievi 3D · GLB</button>
+        <button id="btn-share-pos" class="mini-btn link-btn" type="button">
+          <svg class="ico sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+          <span>Condividi posto</span>
+        </button>
         <a id="hud-survey-link" class="mini-btn link-btn" href="./survey.html">
           <svg class="ico sm" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M9 4v14M15 6v14"/></svg>
           <span>Studio Dati</span>
@@ -157,6 +182,22 @@
       <div id="touch-actions">
         <button id="touch-jump" type="button">Salta</button>
         <button id="touch-fpv" type="button">1ª/3ª</button>
+      </div>
+    </div>
+
+    <div id="share-modal" class="share-backdrop hidden" role="dialog" aria-modal="true" aria-label="Condividi posizione">
+      <div class="share-card">
+        <div class="share-head">
+          <strong>Condividi questa posizione</strong>
+          <button id="share-close" class="mini-btn" type="button" aria-label="Chiudi">✕</button>
+        </div>
+        <div id="share-coords" class="share-coords">—</div>
+        <div class="share-actions">
+          <button id="share-copy-3d" class="landing-btn primary" type="button">Copia link 3D</button>
+          <a id="share-open-osm" class="landing-btn secondary" href="#" target="_blank" rel="noopener">Apri OpenStreetMap</a>
+          <a id="share-open-gmaps" class="landing-btn secondary" href="#" target="_blank" rel="noopener">Apri Google Maps</a>
+          <button id="share-copy-json" class="landing-btn secondary" type="button">Copia coordinate JSON</button>
+        </div>
       </div>
     </div>
 

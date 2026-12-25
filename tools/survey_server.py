@@ -19,6 +19,7 @@ import base64
 import json
 import math
 import mimetypes
+import os
 import pathlib
 import re
 import sys
@@ -31,12 +32,16 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_survey_data  # noqa: E402
 import fetch_region  # noqa: E402
 
+PRIVATE_PAGE = ROOT / "docs" / "privato" / "piano.html"
 DIST_DIR = ROOT / "web" / "dist"
 ANNOTATIONS_PATH = ROOT / "data" / "ground_truth" / "annotations.json"
-PRIV_BUILDINGS_DIR = ROOT / "reference" / "photos_private" / "buildings"
+PRIV_DIR = ROOT / "reference" / "photos_private"
+PRIV_BUILDINGS_DIR = PRIV_DIR / "buildings"
+PRIV_UPLOADS_DIR = PRIV_DIR / "uploads"
+PHOTO_REVIEW_PATH = PRIV_DIR / "photo_review.json"
 ALLOWED_PHOTO_ROOTS = [
     (ROOT / "reference" / "photos").resolve(),
-    (ROOT / "reference" / "photos_private").resolve(),
+    PRIV_DIR.resolve(),
     (ROOT / "renders").resolve(),
 ]
 SAFE_ID_RE = re.compile(r"[^a-zA-Z0-9_-]+")
@@ -142,6 +147,379 @@ def _match_open_mapillary_views(building_id: str, lat: float, lon: float, radius
     return {"ok": True, "building_id": building_id, "matched": matched, "count": len(matched)}
 
 
+def _atomic_write_json(path: pathlib.Path, obj: dict | list) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _load_photo_review() -> dict:
+    if not PHOTO_REVIEW_PATH.exists():
+        return {"approved": {}, "deleted_ids": []}
+    try:
+        data = json.loads(PHOTO_REVIEW_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("invalid review state")
+        data.setdefault("approved", {})
+        data.setdefault("deleted_ids", [])
+        return data
+    except Exception:
+        return {"approved": {}, "deleted_ids": []}
+
+
+def _save_photo_review(data: dict) -> None:
+    _atomic_write_json(PHOTO_REVIEW_PATH, data)
+
+
+def _nearest_building(buildings: list[dict], lat: float | None, lon: float | None) -> dict | None:
+    if lat is None or lon is None or not buildings:
+        return None
+    best = None
+    best_d = 1e9
+    for b in buildings:
+        blat, blon = b.get("lat"), b.get("lon")
+        if blat is None or blon is None:
+            continue
+        d = _haversine_m(lat, lon, float(blat), float(blon))
+        if d < best_d:
+            best_d = d
+            best = {"id": b["id"], "name": b.get("name", b["id"]), "dist_m": round(d, 1)}
+    return best if best and best_d <= 120.0 else None
+
+
+def _is_within(path: pathlib.Path, root: pathlib.Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _list_local_photos() -> dict:
+    review = _load_photo_review()
+    approved_map = review.get("approved") or {}
+    campus = build_survey_data.build_campus_map_json()
+    buildings = campus.get("buildings") or []
+    bldg_by_id = {b["id"]: b for b in buildings}
+    items: list[dict] = []
+    exts = {".jpg", ".jpeg", ".png", ".webp"}
+
+    # 1. Open Mapillary cached photos
+    if MAP_META_PATH.exists():
+        try:
+            raw_meta = json.loads(MAP_META_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            raw_meta = {}
+        pairs = (
+            [(str(k), v) for k, v in raw_meta.items()]
+            if isinstance(raw_meta, dict)
+            else [(str(v.get("id") or v.get("file") or i), v) for i, v in enumerate(raw_meta)]
+        )
+        for key, it in pairs:
+            if not isinstance(it, dict):
+                continue
+            fname = it.get("file") or ""
+            if not fname:
+                continue
+            img_path = MAP_PHOTOS_DIR / fname
+            if not img_path.is_file() or img_path.suffix.lower() not in exts:
+                continue
+            coords = (it.get("geometry") or {}).get("coordinates")
+            cam_lon = float(coords[0]) if coords and len(coords) >= 2 else None
+            cam_lat = float(coords[1]) if coords and len(coords) >= 2 else None
+            item_id = f"mly:{key}"
+            rel = str(img_path.relative_to(ROOT)).replace("\\", "/")
+            items.append({
+                "id": item_id,
+                "scope": "mapillary",
+                "path": rel,
+                "filename": fname,
+                "lat": round(cam_lat, 6) if cam_lat is not None else None,
+                "lon": round(cam_lon, 6) if cam_lon is not None else None,
+                "compass_angle": round(float(it["compass_angle"]), 1) if it.get("compass_angle") is not None else None,
+                "is_pano": bool(it.get("is_pano")),
+                "captured_at": it.get("captured_at"),
+                "license": it.get("license") or "CC BY-SA 4.0 (Mapillary)",
+                "nearest_building": _nearest_building(buildings, cam_lat, cam_lon),
+                "status": "approved" if item_id in approved_map else "pending",
+            })
+
+    # 2. Private building view captures/uploads
+    if PRIV_BUILDINGS_DIR.exists():
+        for bdir in sorted(PRIV_BUILDINGS_DIR.iterdir()):
+            if not bdir.is_dir():
+                continue
+            bid = bdir.name
+            binfo = bldg_by_id.get(bid)
+            for p in sorted(bdir.iterdir()):
+                if not p.is_file() or p.suffix.lower() not in exts:
+                    continue
+                upper = p.stem.upper()
+                direction = next((d for d in sorted(VALID_DIRS, key=len, reverse=True) if f"_{d}_" in upper or upper.endswith(f"_{d}")), "")
+                item_id = f"bldg:{bid}:{direction}:{p.name}"
+                rel = str(p.relative_to(ROOT)).replace("\\", "/")
+                items.append({
+                    "id": item_id,
+                    "scope": "building",
+                    "path": rel,
+                    "filename": p.name,
+                    "building_id": bid,
+                    "building_name": (binfo or {}).get("name", bid),
+                    "dir": direction,
+                    "lat": (binfo or {}).get("lat"),
+                    "lon": (binfo or {}).get("lon"),
+                    "compass_angle": None,
+                    "is_pano": False,
+                    "captured_at": None,
+                    "license": "Locale / privata",
+                    "nearest_building": {"id": bid, "name": (binfo or {}).get("name", bid), "dist_m": 0.0} if binfo else None,
+                    "status": "approved" if item_id in approved_map else "pending",
+                })
+
+    # 3. User-uploaded photos / 360° panoramas
+    uploads_index = PRIV_UPLOADS_DIR / "index.json"
+    if uploads_index.exists():
+        try:
+            u_items = json.loads(uploads_index.read_text(encoding="utf-8"))
+        except Exception:
+            u_items = []
+        if isinstance(u_items, list):
+            for it in u_items:
+                if not isinstance(it, dict):
+                    continue
+                rel = str(it.get("path") or "")
+                p = _safe_photo_path(rel)
+                if p is None or not _is_within(p, PRIV_UPLOADS_DIR):
+                    continue
+                item_id = str(it.get("id") or f"upload:{p.name}")
+                lat = float(it["lat"]) if it.get("lat") is not None else None
+                lon = float(it["lon"]) if it.get("lon") is not None else None
+                bid = it.get("building_id") or None
+                binfo = bldg_by_id.get(bid) if bid else None
+                items.append({
+                    "id": item_id,
+                    "scope": "upload",
+                    "path": rel,
+                    "filename": p.name,
+                    "building_id": bid,
+                    "building_name": (binfo or {}).get("name", bid) if bid else None,
+                    "dir": it.get("dir") or "",
+                    "lat": round(lat, 6) if lat is not None else (binfo or {}).get("lat"),
+                    "lon": round(lon, 6) if lon is not None else (binfo or {}).get("lon"),
+                    "compass_angle": round(float(it["compass_angle"]), 1) if it.get("compass_angle") is not None else None,
+                    "is_pano": bool(it.get("is_pano")),
+                    "captured_at": it.get("uploaded_at"),
+                    "license": "Proprietaria / caricata localmente",
+                    "notes": it.get("notes") or "",
+                    "nearest_building": (
+                        {"id": bid, "name": (binfo or {}).get("name", bid), "dist_m": 0.0}
+                        if binfo else _nearest_building(buildings, lat, lon)
+                    ),
+                    "status": "approved" if item_id in approved_map else "pending",
+                })
+
+    counts = {
+        "total": len(items),
+        "pending": sum(1 for x in items if x["status"] == "pending"),
+        "approved": sum(1 for x in items if x["status"] == "approved"),
+        "mapillary": sum(1 for x in items if x["scope"] == "mapillary"),
+        "building": sum(1 for x in items if x["scope"] == "building"),
+        "upload": sum(1 for x in items if x["scope"] == "upload"),
+    }
+    return {"ok": True, "counts": counts, "items": items}
+
+
+def _apply_photo_decision(body: dict) -> tuple[int, dict]:
+    action = str(body.get("action") or "").strip().lower()
+    item_id = str(body.get("id") or "").strip()
+    rel_path = str(body.get("path") or "").strip()
+    scope = str(body.get("scope") or "").strip().lower()
+    if action not in {"approve", "unapprove", "delete"} or not item_id:
+        return 400, {"ok": False, "error": "invalid action or id"}
+
+    review = _load_photo_review()
+    if action == "approve":
+        review["approved"][item_id] = datetime.now(timezone.utc).isoformat()
+        _save_photo_review(review)
+        return 200, {"ok": True, "action": "approve", "id": item_id, "status": "approved"}
+
+    if action == "unapprove":
+        review["approved"].pop(item_id, None)
+        _save_photo_review(review)
+        return 200, {"ok": True, "action": "unapprove", "id": item_id, "status": "pending"}
+
+    # action == "delete"
+    target = _safe_photo_path(rel_path)
+    if target is None:
+        return 404, {"ok": False, "error": "photo not found"}
+    if not (_is_within(target, MAP_PHOTOS_DIR) or _is_within(target, PRIV_DIR)):
+        return 403, {"ok": False, "error": "deletion outside managed local photo folders is forbidden"}
+
+    target.unlink(missing_ok=True)
+
+    # Remove entry from Mapillary metadata.json if applicable
+    if scope == "mapillary" and item_id.startswith("mly:") and MAP_META_PATH.exists():
+        mkey = item_id[len("mly:"):]
+        try:
+            raw_meta = json.loads(MAP_META_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw_meta, dict) and mkey in raw_meta:
+                raw_meta.pop(mkey, None)
+                _atomic_write_json(MAP_META_PATH, raw_meta)
+            elif isinstance(raw_meta, list):
+                filtered = [v for v in raw_meta if not (isinstance(v, dict) and str(v.get("id") or v.get("file") or "") == mkey)]
+                if len(filtered) != len(raw_meta):
+                    _atomic_write_json(MAP_META_PATH, filtered)
+        except Exception:
+            pass
+
+    # Remove entry from private uploads index.json if applicable
+    uploads_index = PRIV_UPLOADS_DIR / "index.json"
+    if scope == "upload" and uploads_index.exists():
+        try:
+            u_items = json.loads(uploads_index.read_text(encoding="utf-8"))
+            if isinstance(u_items, list):
+                filtered = [v for v in u_items if not (isinstance(v, dict) and (v.get("id") == item_id or v.get("path") == rel_path))]
+                if len(filtered) != len(u_items):
+                    _atomic_write_json(uploads_index, filtered)
+        except Exception:
+            pass
+
+    # Detach photo reference from annotations.json while preserving traced lines and doors
+    ann_changed = False
+    if ANNOTATIONS_PATH.exists():
+        try:
+            ann = json.loads(ANNOTATIONS_PATH.read_text(encoding="utf-8"))
+            for brec in (ann.get("buildings") or {}).values():
+                if not isinstance(brec, dict):
+                    continue
+                for vrec in (brec.get("views") or {}).values():
+                    if isinstance(vrec, dict) and vrec.get("photo") == rel_path:
+                        vrec.pop("photo", None)
+                        ann_changed = True
+            if ann_changed:
+                _atomic_write_json(ANNOTATIONS_PATH, ann)
+                build_survey_data.main()
+        except Exception:
+            pass
+
+    if scope == "building" and not ann_changed:
+        build_survey_data.main()
+
+    review["approved"].pop(item_id, None)
+    if item_id not in review["deleted_ids"]:
+        review["deleted_ids"].append(item_id)
+    _save_photo_review(review)
+    return 200, {"ok": True, "action": "delete", "id": item_id, "deleted_file": rel_path}
+
+
+def _upload_local_photo(body: dict) -> tuple[int, dict]:
+    data_url = str(body.get("data_url") or "")
+    if "," not in data_url:
+        return 400, {"ok": False, "error": "missing data_url"}
+    header, b64 = data_url.split(",", 1)
+    h_lc = header.lower()
+    if "png" in h_lc:
+        ext = ".png"
+    elif "webp" in h_lc:
+        ext = ".webp"
+    else:
+        ext = ".jpg"
+    try:
+        blob = base64.b64decode(b64)
+    except Exception:
+        return 400, {"ok": False, "error": "invalid base64 image"}
+    if not blob:
+        return 400, {"ok": False, "error": "empty image"}
+
+    raw_name = str(body.get("filename") or "photo")
+    stem = pathlib.Path(raw_name).stem
+    safe_stem = SAFE_ID_RE.sub("_", stem).strip("_")[:48] or "photo"
+    bid_raw = str(body.get("building_id") or "").strip()
+    bid = _clean_id(bid_raw) if bid_raw else ""
+    direction = str(body.get("dir") or "").upper()
+    is_pano = bool(body.get("is_pano"))
+    now_iso = datetime.now(timezone.utc).isoformat()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+
+    if bid and direction in VALID_DIRS:
+        target_dir = PRIV_BUILDINGS_DIR / bid
+        target_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"{bid}_{direction}_manual{ext}"
+        out_path = target_dir / filename
+        tmp = out_path.with_suffix(".tmp")
+        tmp.write_bytes(blob)
+        tmp.replace(out_path)
+        for old in target_dir.glob(f"{bid}_{direction}_*"):
+            if old != out_path and old.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
+                old.unlink(missing_ok=True)
+        rel = str(out_path.relative_to(ROOT)).replace("\\", "/")
+        build_survey_data.main()
+        item = {
+            "id": f"bldg:{bid}:{direction}:{filename}",
+            "scope": "building",
+            "path": rel,
+            "filename": filename,
+            "building_id": bid,
+            "dir": direction,
+            "is_pano": is_pano,
+            "license": "Locale / privata",
+            "status": "pending",
+        }
+        return 200, {"ok": True, "path": rel, "item": item}
+
+    PRIV_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    tag = "360" if is_pano else "img"
+    filename = f"{stamp}_{tag}_{safe_stem}{ext}"
+    out_path = PRIV_UPLOADS_DIR / filename
+    tmp = out_path.with_suffix(".tmp")
+    tmp.write_bytes(blob)
+    tmp.replace(out_path)
+    rel = str(out_path.relative_to(ROOT)).replace("\\", "/")
+
+    def _opt_float(val):
+        try:
+            return round(float(val), 6) if val not in (None, "") else None
+        except Exception:
+            return None
+
+    item_id = f"upload:{filename}"
+    entry = {
+        "id": item_id,
+        "path": rel,
+        "filename": filename,
+        "is_pano": is_pano,
+        "building_id": bid or None,
+        "dir": direction if direction in VALID_DIRS else "",
+        "lat": _opt_float(body.get("lat")),
+        "lon": _opt_float(body.get("lon")),
+        "compass_angle": _opt_float(body.get("compass_angle")),
+        "notes": str(body.get("notes") or "")[:300],
+        "uploaded_at": now_iso,
+    }
+    uploads_index = PRIV_UPLOADS_DIR / "index.json"
+    existing = []
+    if uploads_index.exists():
+        try:
+            loaded = json.loads(uploads_index.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                existing = loaded
+        except Exception:
+            existing = []
+    existing.append(entry)
+    _atomic_write_json(uploads_index, existing)
+    return 200, {
+        "ok": True,
+        "path": rel,
+        "item": {
+            **entry,
+            "scope": "upload",
+            "license": "Proprietaria / caricata localmente",
+            "status": "pending",
+        },
+    }
+
+
 def _delete_building_media(building_id: str, direction: str | None = None) -> dict:
     if not building_id or _clean_id(building_id) != building_id or (direction is not None and direction not in VALID_DIRS):
         return {"ok": False, "error": "invalid building or direction"}
@@ -167,6 +545,36 @@ def _delete_building_media(building_id: str, direction: str | None = None) -> di
 
 
 class SurveyHandler(BaseHTTPRequestHandler):
+    def _private_access(self) -> bool:
+        # Only a browser running under the Studio user's Linux account.
+        port = self.server.server_port
+        if self.headers.get("Host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            return False
+        if self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+            return False
+        if not PRIVATE_PAGE.is_file() or self.client_address[0] != "127.0.0.1":
+            return False
+        pair = [f"0100007F:{p:04X}" for p in (self.client_address[1], port)]
+        try:
+            with open("/proc/net/tcp") as table:
+                return any(row[1:3] == pair and row[3] == "01" and row[7] == str(os.getuid())
+                           for row in map(str.split, table))
+        except OSError:
+            return False
+
+    def _private_html(self, data: bytes, standalone=False) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if standalone:
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
+                             "style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _local_origin(self) -> bool:
         origin = self.headers.get("Origin")
         return origin is None or bool(re.fullmatch(r"http://(?:localhost|127\.0\.0\.1)(?::[0-9]+)?", origin))
@@ -231,6 +639,13 @@ class SurveyHandler(BaseHTTPRequestHandler):
                 self._send_json({"version": "2.0.0", "buildings": {}, "shapes": [], "map_markers": []})
             return
 
+        if route == "/api/local-photos":
+            if not self._local_origin():
+                self.send_error(403)
+                return
+            self._send_json(_list_local_photos())
+            return
+
         if route.startswith("/api/photo/"):
             rel = urllib.parse.unquote(route[len("/api/photo/"):])
             p = _safe_photo_path(rel)
@@ -240,10 +655,22 @@ class SurveyHandler(BaseHTTPRequestHandler):
             self._send_file(p)
             return
 
+        if route == "/piano":
+            if self._private_access():
+                self._private_html(PRIVATE_PAGE.read_bytes(), standalone=True)
+            else:
+                self.send_error(404)
+            return
+
         if route in ("/", "/survey", "/survey.html"):
             target = DIST_DIR / "survey.html"
             if target.exists():
-                self._send_file(target, "text/html; charset=utf-8")
+                if self._private_access():
+                    tag = b'<span class="brand">UniCal</span>'
+                    link = b'<a href="/piano" target="_blank" rel="noopener" class="icon-btn">Piano locale</a>'
+                    self._private_html(target.read_bytes().replace(tag, link, 1))
+                else:
+                    self._send_file(target, "text/html; charset=utf-8")
                 return
             self.send_response(302)
             self.send_header("Location", "http://127.0.0.1:5173/unical-walk/survey.html?api=http://127.0.0.1:5174")
@@ -376,6 +803,16 @@ class SurveyHandler(BaseHTTPRequestHandler):
                 return
             res = _match_open_mapillary_views(bid, lat, lon, radius_m)
             self._send_json(res)
+            return
+
+        if route == "/api/local-photos/decision":
+            status, res = _apply_photo_decision(body)
+            self._send_json(res, status=status)
+            return
+
+        if route == "/api/local-photos/upload":
+            status, res = _upload_local_photo(body)
+            self._send_json(res, status=status)
             return
 
         if route == "/api/fetch-region":
