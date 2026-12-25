@@ -73,11 +73,23 @@ export function projectView(building, view) {
   ];
   for (const {item, kind} of entries) {
     const isRect = kind === "door" || kind === "window";
-    const a = project(isRect ? [item.x0,item.y1] : item.p0);
-    const b = project(isRect ? [item.x1,item.y0] : item.p1);
-    if (!a || !b) { rejected++; continue; }
-    const start = [a[0]*side.width,a[1]*reg.height];
-    const end = [b[0]*side.width,b[1]*reg.height];
+    let start, end;
+    if (isRect && Array.isArray(item.quad) && item.quad.length === 4) {
+      const pts = item.quad.map(project);
+      if (!pts.every(Boolean)) { rejected++; continue; }
+      const uMin = Math.min(...pts.map(p => p[0]));
+      const uMax = Math.max(...pts.map(p => p[0]));
+      const vMin = Math.min(...pts.map(p => p[1]));
+      const vMax = Math.max(...pts.map(p => p[1]));
+      start = [uMin * side.width, vMin * reg.height];
+      end = [uMax * side.width, vMax * reg.height];
+    } else {
+      const a = project(isRect ? [item.x0,item.y1] : item.p0);
+      const b = project(isRect ? [item.x1,item.y0] : item.p1);
+      if (!a || !b) { rejected++; continue; }
+      start = [a[0]*side.width,a[1]*reg.height];
+      end = [b[0]*side.width,b[1]*reg.height];
+    }
     const w = Math.abs(start[0]-end[0]), h = Math.abs(start[1]-end[1]);
     if ((kind==="volume" && (w<.1 || !(item.depth>=.1 && item.depth<=25) || Math.min(start[1],end[1])<.1)) ||
         Math.hypot(w,h)<.04 ||

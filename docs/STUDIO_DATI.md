@@ -2,37 +2,51 @@
 
 Apri la [mappa 2D online](https://terrawalk-labs.github.io/unical-walk/survey.html) oppure lo **Studio locale** (`http://127.0.0.1:5174/`) dopo aver lanciato `./0_start.sh`.
 
-## Rilievo di un edificio (es. 30A)
+## Flusso rapido in 2 passaggi
 
-Cerca **30A**. Se conosci il posto, indica prima i piani e annota da quale lato si entra. Distingui sempre l'ingresso al piano strada da quello sul ponte.
+L'edificio 3D esiste già da **OpenStreetMap + LiDAR MASE 1×1 m**: **non devi ricalcare il tetto**. Lo Studio serve a correggere dati errati e aggiungere dettagli su **singole pareti verticali** o **forme a terra**.
 
-1. **Osserva**. La freccia di ogni direzione apre Google Earth centrato sull'edificio (`N` guarda verso nord dalla posizione a sud). «Apri prossima vista» sceglie una direzione libera. La posizione è una proposta calcolata dalla sagoma e dall'altezza stimata. I link Earth sono solo riferimento visivo manuale (consulta i [termini di utilizzo](https://www.google.com/help/terms_maps-earth/)).
-2. **Acquisisci**. Usa solo immagini di cui è consentito l'uso. Per una scheda autorizzata torna allo Studio, scegli «Acquisisci scheda» (con opzione ritardo `15 s`) e seleziona la scheda nel browser. In alternativa usa `File` o `Ctrl+V`. Verifica in anteprima che siano visibili il tetto, i due spigoli e la base; scarta viste coperte da alberi, sfocate o ostruite. Conserva le attribuzioni. Mapillary è una ricerca separata di foto stradali locali (`CC BY-SA 4.0`).
-3. **Traccia su foto tue o autorizzate**.
-   - **Linea**: due clic sullo stesso bordo (spigolo sinistro, destro, gronda, base). `Maiusc` forza multipli di `45°`, `Esc` annulla il segmento in corso. Non prolungare i tratti nascosti.
-   - **Porta**: trascina un rettangolo sull'apertura.
-   - **Scala**: due clic dal centro del primo gradino all'ultimo in salita, una rampa alla volta.
-   - **Gomma**: rimuove un singolo segno.
-4. **Correggi e salva**. «Rimuovi foto» conserva i tracciati; confermare una nuova immagine nella stessa direzione li azzera perché cambiano le coordinate dei pixel. In locale premi **Salva**. Online le immagini restano nella memoria del browser; **Contribuisci** esporta il JSON senza file fotografici.
+### 1. Mappa 2D, layer LiDAR e Forme
 
-## Trasformare i tratti in geometria 3D
+- **Edifici:** clicca su un edificio per aprire il pannello laterale con **metriche copiabili con 1 clic** (Coordinate, Superficie, Suolo, Altezza, Tetto), pulsanti **`Open in`** (`3D`, `OSM`, `Maps`, `Link`) e il tasto **`Apri editor viste`** (non apre Google Earth automaticamente).
+- **Layer `LiDAR`** (barra in basso a destra): colora tutti gli edifici in base alla qualità MASE:
+  - **Verde** = `high` (tetto compatto e affidabile)
+  - **Giallo** = `stepped` (tetto multilivello / corpi misti)
+  - **Rosso** = `low` (post-rilievo o tetto irregolare/outlier)
+  - **Blu** = corretto manualmente
+- **Correzioni nel pannello edificio (`Dettagli`):**
+  - **Tipologia:** etichetta il modello ricorrente (`Cubo 2 piani`, `Cubo 4/5/6 piani`, `Torre ponte`, `Residenza`, `Passerella / Pensilina`).
+  - **Piani / Piani verificati** e **Altezza (m)** (override manuale).
+  - **Ignora LiDAR:** esclude il dato LiDAR automatico di quell'edificio al prossimo rebuild.
+- **`Forme`** (topbar, ex *Suolo*): disegna poligoni sulla mappa per **Marciapiede (`+0.15 m` automatico con cordolo 3D)**, **Asfalto**, **Parcheggio**, **Pavimentazione**, **Prato**, **Passerella / Pensilina** o **Forma / Oggetto 3D**, con **Nome/tag** e **Altezza (m)**.
 
-Scegli una foto autorizzata di **una facciata piana**. Lo Studio propone il lato rivolto alla camera: controlla il segmento evidenziato sulla sagoma (nord in alto) e imposta l'altezza del muro. Per un muro interno parallelo puoi indicare arretramento e quota dalla base.
+### 2. Editor viste (cattura 8 viste e calibrazione parete)
 
-Premi **Allinea 4 angoli** e clicca nell'ordine: base sinistra, base destra, alto a destra, alto a sinistra. La trasformazione prospettica porta i pixel sul rettangolo metrico; tratti esterni al piano, porte implausibili o scale frontali possono essere esclusi.
-
-- **Linea** crea un profilo sottile.
-- **Volume** usa il bordo superiore e la profondità indicata per estrudere dalla base (la profondità non è deducibile da una sola foto).
-- **Porta** registra locale, ante, vetro, maniglione e accesso (elemento visivo: non fora il muro del campus).
-- **Scala / Rampa** richiedono un profilo laterale in salita (larghezza default `1,4 m`; senza conteggio esplicito la scala usa alzata di `17 cm`). Disegna separatamente ogni rampa.
-- **Suolo** crea poligoni di prato, asfalto, marciapiede o pavimentazione. In **Area** trascina un rettangolo per sovrapporre un'ortofoto autorizzata orientata a nord.
-- **Anteprima 3D** include le bozze personali. *Esporta rilievi 3D* scarica un GLB nel sistema di coordinate del campus. Il viewer pubblico carica solo i rilievi verificati e integrati nel progetto (`tools/build_survey_data.py`).
-
-Verifica sul posto prima di spuntare la conferma. Il conteggio dei piani viene usato nella ricostruzione per le altezze stimate degli edifici di contesto (le altezze esplicite e le regole geometriche dei cubi hanno la precedenza).
+1. **Cattura guidata (`Acquisisci 8 viste`):** chiede il permesso di condivisione scheda **una sola volta**, naviga la stessa scheda Google Earth sulle direzioni mancanti (attendendo `7 s` e verificando che la schermata sia realmente cambiata), salva immagini **JPEG** leggere **solo in locale** (mai su GitHub), **chiude automaticamente la scheda Earth** riportandoti su Studio Dati e apre la **`Galleria (k/8)`**.
+   - **Menu `⋯`** (in alto a destra): racchiude stato *Scheda collegata / Scollega*, *Riacquisisci questa vista*, *Attesa 7 s*, *Apri in Google Earth*, *Carica foto da file* ed *Elimina questa foto*.
+   - I link Earth sono solo riferimento visivo manuale (consulta i [termini di utilizzo](https://www.google.com/help/terms_maps-earth/)).
+2. **Calibra muro (`Calibra muro`):** scegli dalla sagometta il lato rivolto verso di te, controlla l'altezza **`H`** e clicca i **4 angoli della PARETE VERTICALE (non il tetto!)** in ordine:
+   `1` basso-sinistra (a terra) → `2` basso-destra (a terra) → `3` alto-destra (tetto) → `4` alto-sinistra (tetto).
+   Una griglia gialla tratteggiata `4×3` ti aiuta a verificare visivamente che il piano sia verticale.
+3. **Disegna sulla parete:**
+   - **Porta** / **Finestra**: trascina sulla parete — il rettangolo si adatta automaticamente alla **prospettiva a 4 angoli** della parete calibrata. Puoi trascinare qualunque angolo per rifinirlo.
+   - **Scala** / **Rampa**: due clic di profilo dal basso verso l'alto (larghezza default `1,4 m`).
+   - **Volume**: due clic lungo il bordo superiore (es. passerella o corpo sporgente) con profondità regolabile.
+   - **Linea**: due clic su uno spigolo o bordo (`Maiusc` aggancia a `45°`).
+   - **Tag**: etichetta opzionale applicata ai prossimi elementi disegnati.
+   - **Guide ciano multi-vista**: gli elementi già tracciati su un'altra angolazione dello stesso lato compaiono tratteggiati in ciano sulle nuove viste calibrate.
+4. **Correggere ed eliminare:**
+   - Trascina qualunque angolo `1–4`, vertice di porta/finestra o estremo di linea direttamente sul canvas.
+   - **Tasto destro** (o strumento **Gomma**) elimina subito l'elemento sotto il cursore (inclusa la calibrazione parete).
+   - **`Ctrl+Z`** (o pulsante **`↶`**) annulla fino a 30 azioni nella vista attiva.
+5. **Menu `⚙ Opzioni` e `Vedi in 3D`:**
+   - **`Includi nel 3D pubblico (verificata)`**: quando attiva, promuove i tracciati di quella vista dal livello *bozza* al viewer pubblico.
+   - **Quota da base** / **Arretramento**: per facciate interne parallele o rientranze.
+   - **`Vedi in 3D`**: apre subito l'anteprima 3D privata con bozze incluse e pulsante *Esporta rilievi 3D · GLB*.
 
 ## Strumenti locali, ricerca e condivisione
 
-- **Revisione foto locale (`Rivedi foto`)**: disponibile solo in modalità locale (`127.0.0.1:5174`). Permette di scorrere le foto `mapillary`, `building` e `upload` una dopo l'altra (`←/→`), approvarle (`A`), eliminarle definitivamente su disco (`D`/`Canc`, preservando i tracciati già disegnati) o caricare nuove foto/panoramiche `360°`.
-- **Ricerca & directory UniCal**: supporta ricerca accent-insensitive per cubi, dipartimenti/alias (`DeMaCS`, `DIMES`, `informatica`, `fisica`, ecc.), mense, bar, biblioteche, vie e coordinate dirette (`39.3632, 16.2264`). La mappatura è in [`data/ground_truth/campus_directory.json`](../data/ground_truth/campus_directory.json).
-- **JSON e link condivisibili**: ogni edificio offre **Copia JSON**, **Scarica JSON** e i link rapidi **3D · OSM · Maps · Link** (`?building=30A` o `?lat=...&lon=...`). Premendo **`C`** o cliccando la barra coordinate sulla mappa si copiano le coordinate WGS84 + ENU locali.
-- **Piano delle pose orbitali**: esegui `node tools/plan_views.mjs` oppure usa «Scarica inquadrature campus» (8 pose per struttura, senza scaricare immagini).
+- **Revisione foto locale (`Rivedi foto`):** disponibile solo in modalità locale (`127.0.0.1:5174`). Etichetta chiaramente **`Foto 2D (non 360°)`** vs **`Panoramica 360°`**, permette di approvare (`A`), eliminare (`D`/`Canc`) o caricare nuove foto/360° in locale.
+- **Ricerca & directory UniCal:** accent-insensitive per cubi, dipartimenti/alias (`DeMaCS`, `DIMES`, `informatica`, `fisica`, ecc.), locali, vie e coordinate dirette (`39.3632, 16.2264`). Dati in [`data/ground_truth/campus_directory.json`](../data/ground_truth/campus_directory.json).
+- **JSON e link condivisibili:** ogni edificio offre **Copia JSON**, **Scarica JSON** (dentro *Esporta dati JSON*) e link rapidi `?building=30A` o `?lat=...&lon=...`. Premendo **`C`** sulla mappa si copiano le coordinate WGS84 + ENU locali.
+- **Privacy foto:** in modalità locale i file restano in cartelle escluse da Git (`.gitignore`). Online le immagini restano nella cache del browser; **Contribuisci** esporta `annotations.json` senza foto.

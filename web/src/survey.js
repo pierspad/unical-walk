@@ -10,6 +10,7 @@ import {
   EARTH_TAB_NAME,
   asUrl,
   captureTab,
+  closeEarthTab,
   hasActiveCaptureSession,
   localImage,
   onCaptureStateChange,
@@ -1465,18 +1466,73 @@ const groundPoints = [];
 const wall = byId("wall"), height = byId("wall-height");
 const checkWall = byId("checked-wall");
 
+const undoStack = [];
+const undoBtn = document.querySelector("#tracer-undo");
+const moreMenuEl = document.querySelector("#tracer-more-menu");
+
+function syncUndoBtn() {
+  if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+}
+
+function pushUndo() {
+  const v = state.annotations.buildings?.[state.selectedId]?.views?.[state.tracerDir];
+  if (!v) return;
+  undoStack.push(JSON.parse(JSON.stringify({
+    lines: v.lines || [],
+    doors: v.doors || [],
+    windows: v.windows || [],
+    registration: v.registration || null,
+  })));
+  if (undoStack.length > 30) undoStack.shift();
+  syncUndoBtn();
+}
+
+function performUndo() {
+  if (!undoStack.length || !state.tracerOpen) return;
+  const snap = undoStack.pop();
+  const v = getActiveViewRec();
+  if (!v) return;
+  v.lines = snap.lines;
+  v.doors = snap.doors;
+  v.windows = snap.windows;
+  if (snap.registration) v.registration = snap.registration;
+  else delete v.registration;
+  syncUndoBtn();
+  changedTrace(v);
+  const b = getBuilding(state.selectedId);
+  if (b) {
+    renderDirBar(b);
+    showSide(b);
+  }
+  drawTracer();
+  toast("Azione annullata");
+}
+undoBtn?.addEventListener("click", performUndo);
+
+function closeTracerMenus() {
+  moreMenuEl?.removeAttribute("open");
+  byId("interior")?.removeAttribute("open");
+}
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#tracer-more-menu")) moreMenuEl?.removeAttribute("open");
+  if (!e.target.closest("#interior")) byId("interior")?.removeAttribute("open");
+});
+
 function alignmentStatus() {
   const b = getBuilding(state.selectedId);
   const v = state.annotations.buildings?.[b?.id]?.views?.[state.tracerDir];
   const result = v && projectView(b,v);
+  const regBtn = byId("register");
   byId("alignment").textContent = corners ?
-    "Clic " + (corners.length+1) + "/4 · " + ["base sinistra","base destra","alto destra","alto sinistra"][corners.length] :
-    !result ? "Passo 1: clicca «Allinea 4 angoli»" :
-    !result.features.length ? "Muro allineato · Passo 2: traccia elementi" :
-    result.features.length + " elementi 3D pronti" + (result.rejected ? " · " + result.rejected + " fuori muro" : "");
+    "Clic " + (corners.length+1) + "/4 · " + ["basso-sx (a terra)","basso-dx (a terra)","alto-dx (tetto)","alto-sx (tetto)"][corners.length] :
+    !result ? "1. Calibra i 4 angoli della parete" :
+    !result.features.length ? "Parete calibrata · 2. Disegna sulla parete" :
+    result.features.length + " elementi 3D" + (result.rejected ? " · " + result.rejected + " fuori parete" : "");
+  regBtn.classList.toggle("pulse-cta", !result && !corners && Boolean(state.tracerImg));
   checkWall.disabled = !result?.features.length || !!corners || !!result.rejected;
   checkWall.checked = v?.registration?.status === "checked";
-  byId("register").textContent = corners ? "Annulla" : "Allinea 4 angoli";
+  regBtn.textContent = corners ? "Annulla" : "Calibra muro";
 }
 
 function showSide(b) {
@@ -1722,6 +1778,9 @@ function openTracer(b, pose) {
   state.tracerImg = null;
   state.lineStart = null;
   state.doorStart = null;
+  undoStack.length = 0;
+  syncUndoBtn();
+  closeTracerMenus();
 
   resetAlignment(b,pose);
   els.tracerTitle.textContent = `${b.name}`;
@@ -1830,8 +1889,10 @@ async function runBatchCapture() {
   batchRunning = true;
   batchCancel = false;
   setGalleryOpen(false);
+  closeTracerMenus();
   const delayMs = byId("delay").checked ? 7000 : 0;
   let captured = 0;
+  let lastSig = null;
 
   try {
     if (!hasActiveCaptureSession()) {
@@ -1846,12 +1907,17 @@ async function runBatchCapture() {
       const blob = await captureTab({
         url: pose.earth_url,
         delayMs,
+        previousSignature: lastSig,
         onCountdown: (s) => {
-          if (captureAllLabel) captureAllLabel.textContent = `Stop (${i + 1}/${targets.length} · ${c.dir} · ${s} s)`;
+          if (!captureAllLabel) return;
+          captureAllLabel.textContent = typeof s === "string"
+            ? `Stop (${i + 1}/${targets.length} · ${c.dir} · ${s})`
+            : `Stop (${i + 1}/${targets.length} · ${c.dir} · ${s} s)`;
         },
       });
       if (batchCancel || !state.tracerOpen || state.selectedId !== b.id) break;
       if (!blob?.type.startsWith("image/")) continue;
+      lastSig = blob.frameSignature || lastSig;
       await saveCapturedBlob(b.id, c.dir, pose, blob, "tab");
       captured++;
       renderDirBar(b);
@@ -1859,15 +1925,16 @@ async function runBatchCapture() {
     }
     if (state.localMode && captured) await saveToRepo(true);
     if (state.tracerOpen && state.selectedId === b.id && captured) {
-      toast(`Acquisite ${captured}/${targets.length} viste · scegli dalla Galleria`);
+      toast(`Acquisite ${captured}/${targets.length} viste · scheda Earth chiusa`);
       setGalleryOpen(true);
     }
   } catch (err) {
-    toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message);
+    toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message, 4500);
   } finally {
+    closeEarthTab();
     batchRunning = false;
     batchCancel = false;
-    if (captureAllLabel) captureAllLabel.textContent = "Acquisisci tutte (8)";
+    if (captureAllLabel) captureAllLabel.textContent = "Acquisisci 8 viste";
   }
 }
 
@@ -1913,7 +1980,8 @@ async function ingestTracerImage(file, source = "file") {
     toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message);
   } finally {
     acquiring = false;
-    if (captureTabLabel) captureTabLabel.textContent = "Questa vista";
+    if (captureTabLabel) captureTabLabel.textContent = "Riacquisisci questa vista";
+    closeTracerMenus();
   }
 }
 
@@ -1937,13 +2005,13 @@ window.addEventListener("paste", (e) => {
 });
 
 const help = {
-  line: "Linea · Due clic agli estremi di uno spigolo verticale, tetto o base. Maiusc aggancia a 45°.",
-  stair: "Scala di profilo · Primo e ultimo gradino in salita, sul piano allineato.",
-  volume: "Volume · Due clic lungo il bordo superiore (es. passerella o corpo sporgente).",
-  ramp: "Rampa di profilo · Due clic dal basso verso l’alto sul piano allineato.",
-  door: "Porta · Trascina da un angolo all’altro dell’apertura, soglia inclusa.",
-  window: "Finestra · Trascina da un angolo all’altro della finestra (compare anche sulle altre viste dello stesso lato).",
-  erase: "Gomma · Clicca su una linea, finestra o porta per eliminarla."
+  line: "Linea · Due clic per tracciare un bordo o spigolo · Tasto destro elimina · Ctrl+Z annulla",
+  stair: "Scala · Due clic dal basso verso l’alto · Trascina gli estremi per rifinire · Tasto destro elimina",
+  volume: "Volume · Due clic lungo il bordo superiore · Profondità modificabile · Tasto destro elimina",
+  ramp: "Rampa · Due clic dal basso verso l’alto · Trascina gli estremi per rifinire · Tasto destro elimina",
+  door: "Porta · Trascina sulla parete (si adatta alla prospettiva!) · Trascina gli angoli per rifinire · Tasto destro elimina",
+  window: "Finestra · Trascina sulla parete (si adatta alla prospettiva!) · Trascina gli angoli per rifinire · Tasto destro elimina",
+  erase: "Gomma · Clicca su qualsiasi elemento per eliminarlo (in alternativa: tasto destro con qualunque strumento)"
 };
 const toolHelp = document.querySelector("#tool-help");
 toolHelp.textContent = help.line;
@@ -1999,6 +2067,102 @@ function snapAngle(p0, p1, shiftKey) {
   ];
 }
 
+function itemQuad(item) {
+  if (Array.isArray(item.quad) && item.quad.length === 4) return item.quad;
+  return [
+    [item.x0, item.y1],
+    [item.x1, item.y1],
+    [item.x1, item.y0],
+    [item.x0, item.y0],
+  ];
+}
+
+function syncQuadBounds(item) {
+  const q = itemQuad(item);
+  item.x0 = Number(Math.min(...q.map((p) => p[0])).toFixed(4));
+  item.y0 = Number(Math.min(...q.map((p) => p[1])).toFixed(4));
+  item.x1 = Number(Math.max(...q.map((p) => p[0])).toFixed(4));
+  item.y1 = Number(Math.max(...q.map((p) => p[1])).toFixed(4));
+}
+
+function makeQuadFromDrag(startPt, endPt, regCorners) {
+  if (Array.isArray(regCorners) && regCorners.length === 4) {
+    const proj = rectify(regCorners);
+    const inv = unrectify(regCorners);
+    if (proj && inv) {
+      const a = proj(startPt);
+      const b = proj(endPt);
+      if (a && b) {
+        const u0 = Math.min(a[0], b[0]), u1 = Math.max(a[0], b[0]);
+        const v0 = Math.min(a[1], b[1]), v1 = Math.max(a[1], b[1]);
+        const pts = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(inv);
+        if (pts.every((p) => p && p.every((n) => Number.isFinite(n)))) {
+          return pts.map(([x, y]) => [Number(x.toFixed(4)), Number(y.toFixed(4))]);
+        }
+      }
+    }
+  }
+  const x0 = Math.min(startPt[0], endPt[0]), x1 = Math.max(startPt[0], endPt[0]);
+  const y0 = Math.min(startPt[1], endPt[1]), y1 = Math.max(startPt[1], endPt[1]);
+  return [
+    [Number(x0.toFixed(4)), Number(y1.toFixed(4))],
+    [Number(x1.toFixed(4)), Number(y1.toFixed(4))],
+    [Number(x1.toFixed(4)), Number(y0.toFixed(4))],
+    [Number(x0.toFixed(4)), Number(y0.toFixed(4))],
+  ];
+}
+
+function pointInQuad(px, py, quad) {
+  let inside = false;
+  for (let i = 0, j = quad.length - 1; i < quad.length; j = i++) {
+    const xi = quad[i][0], yi = quad[i][1];
+    const xj = quad[j][0], yj = quad[j][1];
+    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+let dragHandle = null;
+
+function findHandleAt(clientX, clientY) {
+  const vrec = state.annotations.buildings?.[state.selectedId]?.views?.[state.tracerDir];
+  if (!vrec || !state.tracerImg) return null;
+  const rect = els.tracerCanvas.getBoundingClientRect();
+  const box = tracerBox(rect.width, rect.height);
+  if (!box) return null;
+  const mx = clientX - rect.left;
+  const my = clientY - rect.top;
+  const hitR = 11;
+  const checkPt = ([nx, ny]) => Math.hypot(mx - (box.x + nx * box.w), my - (box.y + ny * box.h)) <= hitR;
+
+  const regCorners = vrec.registration?.corners;
+  if (Array.isArray(regCorners) && regCorners.length === 4) {
+    for (let i = 0; i < 4; i++) {
+      if (checkPt(regCorners[i])) return { type: "corner", idx: i };
+    }
+  }
+  for (let i = 0; i < (vrec.windows || []).length; i++) {
+    const q = itemQuad(vrec.windows[i]);
+    for (let j = 0; j < 4; j++) {
+      if (checkPt(q[j])) return { type: "window", idx: i, corner: j };
+    }
+  }
+  for (let i = 0; i < (vrec.doors || []).length; i++) {
+    const q = itemQuad(vrec.doors[i]);
+    for (let j = 0; j < 4; j++) {
+      if (checkPt(q[j])) return { type: "door", idx: i, corner: j };
+    }
+  }
+  for (let i = 0; i < (vrec.lines || []).length; i++) {
+    const ln = vrec.lines[i];
+    if (checkPt(ln.p0)) return { type: "line", idx: i, end: "p0" };
+    if (checkPt(ln.p1)) return { type: "line", idx: i, end: "p1" };
+  }
+  return null;
+}
+
 function drawTracer() {
   if (!state.tracerOpen) return;
   const { dpr, rw, rh } = syncCanvas(els.tracerCanvas);
@@ -2015,6 +2179,25 @@ function drawTracer() {
   const toPx = ([nx, ny]) => [box.x + nx * box.w, box.y + ny * box.h];
 
   const outline=corners || vrec?.registration?.corners || [];
+  // Subtle perspective verification grid inside the calibrated wall quad
+  if (outline.length === 4) {
+    const gridInv = unrectify(outline);
+    if (gridInv) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 186, 89, 0.28)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      for (const u of [0.25, 0.5, 0.75]) {
+        const a = gridInv([u, 0]), b = gridInv([u, 1]);
+        if (a && b) { ctx.beginPath(); ctx.moveTo(...toPx(a)); ctx.lineTo(...toPx(b)); ctx.stroke(); }
+      }
+      for (const v of [0.33, 0.67]) {
+        const a = gridInv([0, v]), b = gridInv([1, v]);
+        if (a && b) { ctx.beginPath(); ctx.moveTo(...toPx(a)); ctx.lineTo(...toPx(b)); ctx.stroke(); }
+      }
+      ctx.restore();
+    }
+  }
   ctx.strokeStyle="#ffba59";
   ctx.lineWidth=2;
   ctx.beginPath();
@@ -2043,15 +2226,19 @@ function drawTracer() {
         const proj = projectView(bCur, oView);
         if (!proj) continue;
         for (const feat of proj.features) {
-          const p0 = inv([feat.start[0] / sideObj.width, feat.start[1] / regH]);
-          const p1 = inv([feat.end[0] / sideObj.width, feat.end[1] / regH]);
-          if (!p0 || !p1) continue;
-          const [x0, y0] = toPx(p0);
-          const [x1, y1] = toPx(p1);
+          const u0 = feat.start[0] / sideObj.width, v0 = feat.start[1] / regH;
+          const u1 = feat.end[0] / sideObj.width, v1 = feat.end[1] / regH;
           if (feat.kind === "door" || feat.kind === "window") {
-            ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+            const pts = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(inv);
+            if (!pts.every(Boolean)) continue;
+            ctx.beginPath();
+            pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(...toPx(p)) : ctx.lineTo(...toPx(p)));
+            ctx.closePath();
+            ctx.stroke();
           } else {
-            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+            const p0 = inv([u0, v0]), p1 = inv([u1, v1]);
+            if (!p0 || !p1) continue;
+            ctx.beginPath(); ctx.moveTo(...toPx(p0)); ctx.lineTo(...toPx(p1)); ctx.stroke();
           }
         }
       }
@@ -2067,7 +2254,7 @@ function drawTracer() {
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     for (const [px, py] of [[x0, y0], [x1, y1]]) {
       ctx.fillStyle = ctx.strokeStyle;
-      ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
     }
     if (ln.label) {
       ctx.font = "600 10px Inter, system-ui, sans-serif";
@@ -2075,33 +2262,39 @@ function drawTracer() {
       ctx.fillText(ln.label, (x0 + x1) * 0.5 + 4, (y0 + y1) * 0.5 - 5);
     }
   }
-  for (const d of vrec?.doors || []) {
-    const [x0, y0] = toPx([d.x0, d.y0]);
-    const [x1, y1] = toPx([d.x1, d.y1]);
-    ctx.fillStyle = "rgba(52, 195, 143, 0.25)";
-    ctx.strokeStyle = "#34c38f";
+
+  const drawQuadItem = (item, fill, stroke, lblColor, lblText) => {
+    const q = itemQuad(item);
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
     ctx.lineWidth = 2;
-    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
-    if (d.label || d.room) {
-      ctx.font = "600 10px Inter, system-ui, sans-serif";
-      ctx.fillStyle = "#b7f3da";
-      ctx.fillText(d.label || d.room, x0 + 3, y0 - 4);
+    ctx.beginPath();
+    q.forEach((pt, idx) => idx === 0 ? ctx.moveTo(...toPx(pt)) : ctx.lineTo(...toPx(pt)));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    for (const pt of q) {
+      const [hx, hy] = toPx(pt);
+      ctx.fillStyle = stroke;
+      ctx.strokeStyle = "#0b0f14";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
+    if (lblText) {
+      const [lx, ly] = toPx(q[3]);
+      ctx.font = "600 10px Inter, system-ui, sans-serif";
+      ctx.fillStyle = lblColor;
+      ctx.fillText(lblText, lx + 3, ly - 5);
+    }
+  };
+  for (const d of vrec?.doors || []) {
+    drawQuadItem(d, "rgba(52, 195, 143, 0.25)", "#34c38f", "#b7f3da", d.label || d.room);
   }
   for (const w of vrec?.windows || []) {
-    const [x0, y0] = toPx([w.x0, w.y0]);
-    const [x1, y1] = toPx([w.x1, w.y1]);
-    ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 2;
-    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
-    if (w.label) {
-      ctx.font = "600 10px Inter, system-ui, sans-serif";
-      ctx.fillStyle = "#bae6fd";
-      ctx.fillText(w.label, x0 + 3, y0 - 4);
-    }
+    drawQuadItem(w, "rgba(56, 189, 248, 0.22)", "#38bdf8", "#bae6fd", w.label);
   }
   if (state.lineStart && state.cursorNorm) {
     const [x0, y0] = toPx(state.lineStart);
@@ -2113,14 +2306,16 @@ function drawTracer() {
     ctx.setLineDash([]);
   }
   if (state.doorStart && state.cursorNorm) {
-    const [x0, y0] = toPx(state.doorStart);
-    const [x1, y1] = toPx(state.cursorNorm);
     const isWin = state.tracerTool === "window";
+    const previewQuad = makeQuadFromDrag(state.doorStart, state.cursorNorm, vrec?.registration?.corners);
     ctx.fillStyle = isWin ? "rgba(56,189,248,0.18)" : "rgba(52,195,143,0.18)";
     ctx.strokeStyle = isWin ? "#38bdf8" : "#34c38f";
     ctx.lineWidth = 2;
-    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.beginPath();
+    previewQuad.forEach((pt, idx) => idx === 0 ? ctx.moveTo(...toPx(pt)) : ctx.lineTo(...toPx(pt)));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
 }
 
@@ -2132,43 +2327,79 @@ function pointSegDist(px, py, x0, y0, x1, y1) {
   return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
 }
 
-els.tracerCanvas.addEventListener("pointerdown", (e) => {
+function deleteAtPoint(rawPt, clientX, clientY) {
+  const vrec = getActiveViewRec();
+  if (!vrec) return false;
+  const [px, py] = rawPt;
+  const wi = (vrec.windows || []).findIndex((w) => pointInQuad(px, py, itemQuad(w)));
+  if (wi >= 0) {
+    pushUndo();
+    vrec.windows.splice(wi, 1);
+    changedTrace(vrec);
+    const b = getBuilding(state.selectedId);
+    if (b) renderDirBar(b);
+    drawTracer();
+    toast("Finestra eliminata · Ctrl+Z annulla");
+    return true;
+  }
+  const di = (vrec.doors || []).findIndex((d) => pointInQuad(px, py, itemQuad(d)));
+  if (di >= 0) {
+    pushUndo();
+    vrec.doors.splice(di, 1);
+    changedTrace(vrec);
+    const b = getBuilding(state.selectedId);
+    if (b) renderDirBar(b);
+    drawTracer();
+    toast("Porta eliminata · Ctrl+Z annulla");
+    return true;
+  }
+  const li = (vrec.lines || []).findIndex((ln) => pointSegDist(px, py, ln.p0[0], ln.p0[1], ln.p1[0], ln.p1[1]) < 0.02);
+  if (li >= 0) {
+    pushUndo();
+    vrec.lines.splice(li, 1);
+    changedTrace(vrec);
+    const b = getBuilding(state.selectedId);
+    if (b) renderDirBar(b);
+    drawTracer();
+    toast("Elemento eliminato · Ctrl+Z annulla");
+    return true;
+  }
+  const h = findHandleAt(clientX, clientY);
+  if (h?.type === "corner") {
+    pushUndo();
+    delete vrec.registration;
+    changedTrace(vrec);
+    drawTracer();
+    toast("Calibrazione parete rimossa · Ctrl+Z annulla");
+    return true;
+  }
+  return false;
+}
+
+els.tracerCanvas.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
   if (!state.tracerImg) return;
-  if (e.type === "pointerdown") els.tracerCanvas.setPointerCapture(e.pointerId);
+  const rawPt = normFromEvent(e);
+  if (rawPt) deleteAtPoint(rawPt, e.clientX, e.clientY);
+});
+
+els.tracerCanvas.addEventListener("pointerdown", (e) => {
+  if (!state.tracerImg || e.button === 2) return;
+  els.tracerCanvas.setPointerCapture(e.pointerId);
   const rawPt = normFromEvent(e);
   if (!rawPt) return;
 
   if (corners) return markCorner(rawPt);
   if (state.tracerTool === "erase") {
-    const vrec = getActiveViewRec();
-    if (!vrec) return;
-    const [px, py] = rawPt;
-    const li = vrec.lines.findIndex((ln) => pointSegDist(px, py, ln.p0[0], ln.p0[1], ln.p1[0], ln.p1[1]) < 0.02);
-    if (li >= 0) {
-      vrec.lines.splice(li, 1);
-      changedTrace(vrec);
-      const b = getBuilding(state.selectedId);
-      if (b) renderDirBar(b);
-      drawTracer();
-      return;
-    }
-    const di = vrec.doors.findIndex((d) => px >= Math.min(d.x0, d.x1) && px <= Math.max(d.x0, d.x1) && py >= Math.min(d.y0, d.y1) && py <= Math.max(d.y0, d.y1));
-    if (di >= 0) {
-      vrec.doors.splice(di, 1);
-      changedTrace(vrec);
-      const b = getBuilding(state.selectedId);
-      if (b) renderDirBar(b);
-      drawTracer();
-      return;
-    }
-    const wi = (vrec.windows || []).findIndex((w) => px >= Math.min(w.x0, w.x1) && px <= Math.max(w.x0, w.x1) && py >= Math.min(w.y0, w.y1) && py <= Math.max(w.y0, w.y1));
-    if (wi >= 0) {
-      vrec.windows.splice(wi, 1);
-      changedTrace(vrec);
-      const b = getBuilding(state.selectedId);
-      if (b) renderDirBar(b);
-      drawTracer();
-    }
+    deleteAtPoint(rawPt, e.clientX, e.clientY);
+    return;
+  }
+
+  // Allow dragging any existing vertex/corner handle directly without switching tools!
+  const handle = !state.lineStart && findHandleAt(e.clientX, e.clientY);
+  if (handle) {
+    pushUndo();
+    dragHandle = handle;
     return;
   }
 
@@ -2184,6 +2415,7 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
   } else {
     const endPt = snapAngle(state.lineStart, rawPt, e.shiftKey);
     const vrec = getActiveViewRec();
+    pushUndo();
     const label = byId("trace-label")?.value.trim() || "";
     vrec.lines.push({
       kind: state.tracerTool === "line" ? "edge" : state.tracerTool,
@@ -2205,24 +2437,59 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
   if (!state.tracerImg) return;
   const rawPt = normFromEvent(e);
   if (!rawPt) return;
+
+  if (dragHandle) {
+    const vrec = getActiveViewRec();
+    if (!vrec) return;
+    const pt = [Number(rawPt[0].toFixed(4)), Number(rawPt[1].toFixed(4))];
+    if (dragHandle.type === "corner" && vrec.registration?.corners) {
+      const next = vrec.registration.corners.map((c, idx) => idx === dragHandle.idx ? pt : c);
+      if (rectify(next)) vrec.registration.corners = next;
+    } else if (dragHandle.type === "door" || dragHandle.type === "window") {
+      const list = dragHandle.type === "window" ? vrec.windows : vrec.doors;
+      const item = list?.[dragHandle.idx];
+      if (item) {
+        const q = itemQuad(item).map((p) => [...p]);
+        q[dragHandle.corner] = pt;
+        item.quad = q;
+        syncQuadBounds(item);
+      }
+    } else if (dragHandle.type === "line" && vrec.lines?.[dragHandle.idx]) {
+      vrec.lines[dragHandle.idx][dragHandle.end] = pt;
+    }
+    drawTracer();
+    return;
+  }
+
   state.cursorNorm = state.lineStart ? snapAngle(state.lineStart, rawPt, e.shiftKey) : rawPt;
-  if (state.lineStart || state.doorStart) drawTracer();
+  if (state.lineStart || state.doorStart) {
+    drawTracer();
+  } else {
+    els.tracerCanvas.style.cursor = !corners && state.tracerTool !== "erase" && findHandleAt(e.clientX, e.clientY) ? "grab" : "crosshair";
+  }
 });
 
 els.tracerCanvas.addEventListener("pointerup", () => {
+  if (dragHandle) {
+    dragHandle = null;
+    const vrec = getActiveViewRec();
+    if (vrec) changedTrace(vrec);
+    drawTracer();
+    return;
+  }
   if (!state.doorStart || !state.cursorNorm) return;
   const [x0, y0] = state.doorStart;
   const [x1, y1] = state.cursorNorm;
   if (Math.hypot(x1 - x0, y1 - y0) > 0.01) {
     const vrec = getActiveViewRec();
+    pushUndo();
     const label = byId("trace-label")?.value.trim() || "";
+    const quad = makeQuadFromDrag(state.doorStart, state.cursorNorm, vrec?.registration?.corners);
     const rect = {
       ...(label ? { label } : {}),
-      x0: Number(Math.min(x0, x1).toFixed(4)),
-      y0: Number(Math.min(y0, y1).toFixed(4)),
-      x1: Number(Math.max(x0, x1).toFixed(4)),
-      y1: Number(Math.max(y0, y1).toFixed(4)),
+      quad,
     };
+    syncQuadBounds(rect);
     if (state.tracerTool === "window") {
       (vrec.windows ??= []).push(rect);
     } else {
@@ -2560,6 +2827,11 @@ window.addEventListener("keydown", (e) => {
     if (e.code === "KeyD" || e.key === "Delete") return decideTriage("delete");
     return;
   }
+  if (state.tracerOpen && !inInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    performUndo();
+    return;
+  }
   if (!inInput && !state.tracerOpen && e.code === "KeyC" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     copyCursorCoordsJson();
     return;
@@ -2568,7 +2840,8 @@ window.addEventListener("keydown", (e) => {
     if (!els.contribModal.classList.contains("hidden")) {
       els.contribModal.classList.add("hidden");
     } else if (state.tracerOpen) {
-      if (galleryOpen) setGalleryOpen(false);
+      if (moreMenuEl?.open || byId("interior")?.open) closeTracerMenus();
+      else if (galleryOpen) setGalleryOpen(false);
       else if (corners) { corners=null; alignmentStatus(); drawTracer(); }
       else if (state.lineStart) {
         state.lineStart = null;

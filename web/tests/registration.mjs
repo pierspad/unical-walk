@@ -20,8 +20,9 @@ const view={registration:{corners:[[0,1],[1,1],[1,0],[0,0]],side:0,height:5,stat
     {kind:"stair",p0:[.4,1],p1:[.6,.8],steps:6,finish:"fire"},
     {kind:"ramp",p0:[.7,1],p1:[.95,.96]}],
   doors:[{x0:.25,x1:.45,y0:.58,y1:1,type:"double-glass",panic:"yes",room:"A1"}],
-  windows:[{x0:.5,x1:.65,y0:.2,y1:.45,label:"Finestra 1P"}]};
-assert.equal(projectView(b,view).features.length,5);
+  windows:[{x0:.5,x1:.65,y0:.2,y1:.45,label:"Finestra 1P"},
+    {quad:[[.7,.42],[.86,.40],[.85,.18],[.71,.20]],label:"Finestra Quad"}]};
+assert.equal(projectView(b,view).features.length,6);
 const map={buildings:[b],origin:{lat:39,lon:16}};
 const ann={buildings:{test:{views:{N:view}}},surfaces:[{kind:"sidewalk",label:"Marciapiede",height_m:.15,status:"draft",points:[[16,39],[16.0001,39],[16,39.0001]]}]};
 assert.equal(reconstruction(map,ann,()=>10).children.length,0);

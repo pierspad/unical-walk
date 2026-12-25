@@ -40,6 +40,7 @@ Controlli: **`[1]`** Omino · **`[2]`** Auto · **`[3]`** Orbita libera · **`M`
 
 | Area | Guida |
 |---|---|
+| **Stato progetto & handoff** | [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) — dati disponibili, licenze, contratti tecnici, backlog `unical-walk` e `orbiscam` (zero dati sensibili) |
 | **Studio Dati & Mappa 2D** | [docs/STUDIO_DATI.md](docs/STUDIO_DATI.md) — rilievo edifici, tracciamento, triage foto locale, ricerca e link condivisibili |
 | **Viewer 3D & Tool Dati** | [docs/VIEWER_AND_DATA_TOOLS.md](docs/VIEWER_AND_DATA_TOOLS.md) — controlli, FOV/velocità, viste QA, WorldCover, Microsoft footprints e flusso completo |
 | **Replicare ovunque** | [docs/REPLICATE_ANYWHERE.md](docs/REPLICATE_ANYWHERE.md) — checklist passo-passo Umano + LLM |

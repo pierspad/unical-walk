@@ -26,8 +26,10 @@ try {
     await page.click('#preview [value="cancel"]');
     await closed;
   }
+  const openMoreMenu = () => page.evaluate(() => { document.querySelector("#tracer-more-menu").open = true; });
   await select();
   // Test persistent 1-permission getDisplayMedia reuse with a synthetic browser stream.
+  await openMoreMenu();
   assert.equal(await page.isChecked("#delay"), true);
   assert.match(await page.textContent("label.delay"), /7\s*s/);
   await page.uncheck("#delay");
@@ -37,7 +39,8 @@ try {
     window._origOpen = window.open;
     window.open = (url, target) => {
       window.openCalls.push({ url, target });
-      return { closed: false };
+      const win = { closed: false, location: { href: url }, close() { this.closed = true; } };
+      return win;
     };
     const canvas = document.createElement("canvas");
     canvas.width = 1440;
@@ -58,18 +61,21 @@ try {
   });
   // Test persistent capture on E & S so NE remains clean for the file-upload/discard test.
   await page.click('[data-swdir="E"]');
+  await openMoreMenu();
   await page.click("#capture-tab");
   await page.waitForSelector("#tracer-empty.hidden", { state: "attached" });
   assert.equal(await page.evaluate(() => window.gdmCalls), 1);
   assert.equal(await page.evaluate(() => window.testStream.active), true);
+  await openMoreMenu();
   assert.equal(await page.isVisible("#capture-status"), true);
   assert.match(await page.evaluate(() => window.openCalls[0].url), /earth\.google\.com/);
   assert.equal(await page.evaluate(() => window.openCalls[0].target), "unical_earth_capture");
   await page.click('[data-swdir="S"]');
+  await openMoreMenu();
   await page.click("#capture-tab");
   await page.waitForSelector("#tracer-empty.hidden", { state: "attached" });
   assert.equal(await page.evaluate(() => window.gdmCalls), 1);
-  assert.equal(await page.evaluate(() => window.openCalls.length), 2);
+  await openMoreMenu();
   await page.click("#disconnect-capture");
   assert.equal(await page.evaluate(() => window.testStream.active), false);
   assert.equal(await page.isVisible("#capture-status"), false);
@@ -79,6 +85,7 @@ try {
   const upload = () => page.setInputFiles("#tracer-file-input",{name:"test.png",mimeType:"image/png",buffer:png});
   await upload();
   await discard();
+  await openMoreMenu();
   assert.equal(await page.isVisible("#remove-view"),false);
   await upload();
   await page.click('#preview [value="save"]');
@@ -90,6 +97,11 @@ try {
   await page.mouse.click(450,400);
   await page.mouse.click(550,400);
   assert.match(await page.textContent("#alignment"),/1 elementi 3D/);
+  // Test right-click delete + Ctrl+Z undo restoring the traced element
+  await page.mouse.click(500,400,{button:"right"});
+  assert.doesNotMatch(await page.textContent("#alignment"),/1 elementi 3D/);
+  await page.keyboard.press("Control+z");
+  assert.match(await page.textContent("#alignment"),/1 elementi 3D/);
   const popup=page.waitForEvent("popup");
   await page.click("#align-bar .open-model");
   const model=await popup;
@@ -98,6 +110,7 @@ try {
   await page.reload();
   await select();
   await page.waitForSelector("#tracer-empty.hidden",{state:"attached"});
+  await openMoreMenu();
   page.once("dialog", d=>d.accept());
   await page.click("#remove-view");
   await page.waitForSelector("#tracer-empty");

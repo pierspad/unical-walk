@@ -29,7 +29,16 @@ export function onCaptureStateChange(fn) {
 
 export function openEarthTab(url) {
   if (!url) return null;
-  // Do NOT pass noopener: reusing the named tab requires keeping the window handle.
+  // Prefer direct WindowProxy.location assignment when already open: avoids popup blockers after awaits.
+  if (earthWin && !earthWin.closed) {
+    try {
+      earthWin.location.href = url;
+      return earthWin;
+    } catch {
+      // Fall through to window.open if reference became stale
+    }
+  }
+  // Do NOT pass noopener: reusing/navigating the named tab requires keeping the window handle.
   earthWin = window.open(url, EARTH_TAB_NAME);
   return earthWin;
 }
@@ -46,6 +55,71 @@ export function stopCaptureSession() {
   notifyCaptureState();
 }
 
+export function closeEarthTab() {
+  stopCaptureSession();
+  try {
+    if (earthWin && !earthWin.closed) earthWin.close();
+  } catch {
+    // Ignore browser close restrictions
+  }
+  earthWin = null;
+  try { window.focus(); } catch { /* ignore */ }
+}
+
+function sampleSignature(source) {
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = 32;
+  const ctx = probe.getContext("2d");
+  ctx.drawImage(source, 0, 0, 32, 32);
+  const pixels = ctx.getImageData(0, 0, 32, 32).data;
+  const luma = new Float32Array(1024);
+  let minL = 255;
+  let maxL = 0;
+  for (let i = 0, j = 0; i < pixels.length; i += 4, j++) {
+    const v = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+    luma[j] = v;
+    if (v < minL) minL = v;
+    if (v > maxL) maxL = v;
+  }
+  return { luma, spread: maxL - minL };
+}
+
+function signatureDiff(a, b) {
+  if (!a || !b || a.length !== b.length) return Infinity;
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
+async function waitMs(ms, track, onCountdown) {
+  if (ms <= 0) return;
+  const endAt = Date.now() + ms;
+  await new Promise((resolve, reject) => {
+    let intervalId;
+    let timeoutId;
+    const cleanup = () => {
+      clearInterval(intervalId);
+      clearTimeout(timeoutId);
+      track?.removeEventListener("ended", onEnded);
+    };
+    const onEnded = () => {
+      cleanup();
+      reject(Error("Acquisizione interrotta"));
+    };
+    track?.addEventListener("ended", onEnded, { once: true });
+    const tick = () => {
+      const rem = Math.max(0, endAt - Date.now());
+      onCountdown?.(Math.ceil(rem / 1000));
+    };
+    tick();
+    intervalId = setInterval(tick, 250);
+    timeoutId = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, ms);
+  });
+}
+
 export async function localImage(key, action, blob) {
   const cache = await caches.open("unical-studio-images-v1");
   const path = new URL("./private/" + encodeURIComponent(key), location.href);
@@ -57,7 +131,12 @@ export async function localImage(key, action, blob) {
 }
 
 export async function captureTab(options = {}) {
-  const { url, delayMs = 0, onCountdown } = typeof options === "number" ? { delayMs: options } : options;
+  const {
+    url,
+    delayMs = 0,
+    previousSignature = null,
+    onCountdown,
+  } = typeof options === "number" ? { delayMs: options } : options;
 
   if (!hasActiveCaptureSession()) {
     if (!navigator.mediaDevices?.getDisplayMedia) throw Error("Usa File o Ctrl+V in questo browser");
@@ -110,34 +189,8 @@ export async function captureTab(options = {}) {
     openEarthTab(url);
   }
 
-  if (delayMs > 0) {
-    const endAt = Date.now() + delayMs;
-    const track = activeStream?.getVideoTracks()[0];
-    await new Promise((resolve, reject) => {
-      let intervalId;
-      let timeoutId;
-      const cleanup = () => {
-        clearInterval(intervalId);
-        clearTimeout(timeoutId);
-        track?.removeEventListener("ended", onEnded);
-      };
-      const onEnded = () => {
-        cleanup();
-        reject(Error("Acquisizione interrotta"));
-      };
-      track?.addEventListener("ended", onEnded, { once: true });
-      const tick = () => {
-        const rem = Math.max(0, endAt - Date.now());
-        onCountdown?.(Math.ceil(rem / 1000));
-      };
-      tick();
-      intervalId = setInterval(tick, 250);
-      timeoutId = setTimeout(() => {
-        cleanup();
-        resolve();
-      }, delayMs);
-    });
-  }
+  const track = activeStream?.getVideoTracks()[0];
+  await waitMs(delayMs, track, onCountdown);
 
   if (!activeVideo || !activeVideo.videoWidth || !activeVideo.videoHeight) {
     throw Error("Scheda non pronta. Riprova.");
@@ -146,21 +199,33 @@ export async function captureTab(options = {}) {
   const canvas = document.createElement("canvas");
   canvas.width = activeVideo.videoWidth;
   canvas.height = activeVideo.videoHeight;
-  canvas.getContext("2d").drawImage(activeVideo, 0, 0);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(activeVideo, 0, 0);
 
-  // Reject completely blank/uniform frames without tearing down the live share session
-  const probe = document.createElement("canvas");
-  probe.width = probe.height = 32;
-  const pCtx = probe.getContext("2d");
-  pCtx.drawImage(canvas, 0, 0, 32, 32);
-  const pixels = pCtx.getImageData(0, 0, 32, 32).data;
-  const luminance = [];
-  for (let i = 0; i < pixels.length; i += 4) luminance.push((pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3);
-  if (Math.max(...luminance) - Math.min(...luminance) < 8) {
+  let sig = sampleSignature(canvas);
+  if (sig.spread < 8) {
     throw Error("Immagine uniforme. Attendi il caricamento e riprova.");
   }
 
-  return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  // Duplicate-angle guard: verify Earth actually navigated before saving the frame.
+  if (previousSignature && delayMs > 0 && signatureDiff(sig.luma, previousSignature) < 3.0) {
+    for (let extra = 1; extra <= 8; extra++) {
+      onCountdown?.("attesa cambio…");
+      if (extra === 3 && url) openEarthTab(url);
+      await waitMs(1000, track);
+      if (!activeVideo || !activeVideo.videoWidth) break;
+      ctx.drawImage(activeVideo, 0, 0);
+      sig = sampleSignature(canvas);
+      if (sig.spread >= 8 && signatureDiff(sig.luma, previousSignature) >= 3.0) break;
+    }
+    if (signatureDiff(sig.luma, previousSignature) < 3.0) {
+      throw Error("Google Earth non ha cambiato visuale (stessa schermata). Riprova o controlla la scheda Earth.");
+    }
+  }
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  if (blob) blob.frameSignature = sig.luma;
+  return blob;
 }
 
 export function asUrl(blob) {
@@ -178,14 +243,8 @@ export async function review(url, title, replacing) {
   img.src = url;
   await img.decode();
   const w = img.naturalWidth, h = img.naturalHeight;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 32;
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(img, 0, 0, 32, 32);
-  const pixels = ctx.getImageData(0, 0, 32, 32).data;
-  const luminance = [];
-  for (let i = 0; i < pixels.length; i += 4) luminance.push((pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3);
-  if (Math.max(...luminance) - Math.min(...luminance) < 8) throw Error("Immagine uniforme. Attendi il caricamento e riprova.");
+  const sig = sampleSignature(img);
+  if (sig.spread < 8) throw Error("Immagine uniforme. Attendi il caricamento e riprova.");
   dialog.querySelector("h3").textContent = title;
   dialog.querySelector("#quality").textContent = [
     w + " × " + h + " px",

@@ -1586,3 +1586,139 @@ svg {
     grid-template-rows: auto;
   }
 }
+
+/* --- Popover menus & simplified Tracer bar --- */
+.more-menu {
+  position: relative;
+}
+
+.more-menu > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 29px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.more-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-menu[open] > summary {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 95;
+  min-width: 230px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #141b24;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.62);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 0;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  font-size: 0.72rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.menu-row input {
+  accent-color: var(--accent);
+}
+
+.menu-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px;
+  font-size: 0.71rem;
+  color: var(--muted);
+}
+
+.menu-field input {
+  width: 66px;
+}
+
+#align-bar {
+  overflow: visible;
+  max-height: none;
+}
+
+#align-bar .more-menu .menu-popover {
+  right: auto;
+  left: 0;
+}
+
+.compact-btn {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 0.85rem;
+}
+
+.compact-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.align-pill {
+  font-size: 0.70rem;
+  font-weight: 600;
+  color: #efbd76;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+#register.pulse-cta {
+  background: rgba(230, 169, 60, 0.24);
+  border-color: #e6a93c;
+  color: #fff;
+}
+
+#trace-label {
+  min-width: 96px;
+  max-width: 132px;
+}
+
+#capture-status.capture-status {
+  justify-content: space-between;
+  width: 100%;
+  border-radius: 7px;
+  padding: 4px 8px;
+}
+
+#capture-status button {
+  width: auto;
+  border-radius: 5px;
+  padding: 0 6px;
+  font-size: 0.66rem;
+}

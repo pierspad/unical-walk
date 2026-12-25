@@ -297,7 +297,7 @@
           </button>
           <div class="tb-sep"></div>
           <span id="tracer-title" class="tracer-title"></span>
-          <span id="tracer-pose" class="pose-badge pose-subtle"></span>
+          <span id="tracer-pose" class="hidden"></span>
         </div>
 
         <div class="tb-group">
@@ -309,76 +309,96 @@
         </div>
 
         <div class="tb-group">
-          <span id="capture-status" class="capture-status hidden" title="Permesso scheda attivo: i prossimi scatti sono automatici">
-            <i class="dot"></i>
-            <span>Scheda collegata</span>
-            <button id="disconnect-capture" type="button" title="Termina condivisione scheda" aria-label="Termina condivisione">×</button>
-          </span>
-          <button id="capture-all" class="icon-btn primary" type="button" title="Acquisisce in sequenza tutte le viste mancanti usando un solo permesso">
+          <button id="capture-all" class="icon-btn primary" type="button" title="Acquisisce tutte le viste mancanti da Google Earth e poi chiude la scheda Earth">
             <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-            <span id="capture-all-label">Acquisisci tutte (8)</span>
+            <span id="capture-all-label">Acquisisci 8 viste</span>
           </button>
-          <button id="capture-tab" class="icon-btn" type="button" title="Acquisisce solo questa direzione usando la scheda collegata">
-            <span id="capture-tab-label">Questa vista</span>
-          </button>
-          <label class="delay" title="Attesa dopo ogni cambio vista in Earth"><input type="checkbox" id="delay" checked> 7 s</label>
-          <a id="tracer-earth-link" class="icon-btn" href="#" target="unical_earth_capture" title="Apri questa inquadratura in Google Earth">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-            <span>Earth</span>
-          </a>
-          <label class="icon-btn" for="tracer-file-input" title="Scegli file immagine">
-            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-            <span>File</span>
-          </label>
-          <input id="tracer-file-input" type="file" accept="image/*" hidden />
-          <button id="remove-view" class="icon-btn danger hidden" type="button" title="Rimuovi la foto di questa direzione">Rimuovi</button>
+          <details id="tracer-more-menu" class="more-menu">
+            <summary class="icon-btn" title="Altre opzioni foto">⋯</summary>
+            <div class="menu-popover">
+              <div id="capture-status" class="capture-status hidden" title="Permesso scheda attivo">
+                <i class="dot"></i>
+                <span>Scheda collegata</span>
+                <button id="disconnect-capture" type="button" title="Termina condivisione">Scollega</button>
+              </div>
+              <button id="capture-tab" class="icon-btn full" type="button">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                <span id="capture-tab-label">Riacquisisci questa vista</span>
+              </button>
+              <label class="menu-row delay" title="Attesa dopo ogni cambio vista in Earth">
+                <input type="checkbox" id="delay" checked>
+                <span>Attesa 7 s tra le viste</span>
+              </label>
+              <div class="menu-sep"></div>
+              <a id="tracer-earth-link" class="icon-btn full" href="#" target="unical_earth_capture">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                <span>Apri in Google Earth</span>
+              </a>
+              <label class="icon-btn full" for="tracer-file-input">
+                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                <span>Carica foto da file</span>
+              </label>
+              <input id="tracer-file-input" type="file" accept="image/*" hidden />
+              <button id="remove-view" class="icon-btn danger full hidden" type="button">
+                <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+                <span>Elimina questa foto</span>
+              </button>
+            </div>
+          </details>
         </div>
       </div>
 
       <div class="workbar" id="align-bar">
+        <svg id="footprint" viewBox="0 0 96 64" aria-label="Sagoma con nord in alto"></svg>
+        <select id="wall" aria-label="Lato della facciata"></select>
+        <label title="Altezza della parete (da LiDAR o tua stima)">H <input type="number" min=".5" max="150" step=".1" id="wall-height"> m</label>
+        <button id="register" type="button" title="Segna i 4 angoli della parete VERTICALE (non del tetto)">Calibra muro</button>
+        <div class="tb-sep"></div>
         <div class="segmented compact">
-          <button class="seg-btn active" data-ttool="line" type="button" title="Linea retta (Shift: aggancio 0/45/90)">
-            <svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>
-            <span>Linea</span>
-          </button>
-          <button class="seg-btn" data-ttool="door" type="button" title="Rettangolo porta">
+          <button class="seg-btn" data-ttool="door" type="button" title="Porta sulla parete (si adatta alla prospettiva)">
             <svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="1"/><circle cx="15" cy="12" r="0.9"/></svg>
             <span>Porta</span>
           </button>
-          <button class="seg-btn" data-ttool="window" type="button" title="Rettangolo finestra">
+          <button class="seg-btn" data-ttool="window" type="button" title="Finestra sulla parete (si adatta alla prospettiva)">
             <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 4v16M4 12h16"/></svg>
             <span>Finestra</span>
           </button>
-          <button class="seg-btn" data-ttool="stair" type="button" title="Asse scala">
+          <button class="seg-btn" data-ttool="stair" type="button" title="Scala esterna di profilo">
             <svg viewBox="0 0 24 24"><path d="M4 19h4v-4h4v-4h4V7h4"/></svg>
             <span>Scala</span>
-          </button>
-          <button class="seg-btn" data-ttool="volume" type="button" title="Volume sporgente">
-            <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
-            <span>Volume</span>
           </button>
           <button class="seg-btn" data-ttool="ramp" type="button" title="Rampa di profilo">
             <svg viewBox="0 0 24 24"><path d="M3 19h18V8L3 19z"/></svg>
             <span>Rampa</span>
           </button>
-          <button class="seg-btn" data-ttool="erase" type="button" title="Clicca per eliminare">
+          <button class="seg-btn" data-ttool="volume" type="button" title="Volume sporgente o passerella">
+            <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+            <span>Volume</span>
+          </button>
+          <button class="seg-btn active" data-ttool="line" type="button" title="Linea o spigolo">
+            <svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>
+            <span>Linea</span>
+          </button>
+          <button class="seg-btn" data-ttool="erase" type="button" title="Clicca (o usa tasto destro) per eliminare">
             <svg viewBox="0 0 24 24"><path d="M18 19H8l-5-5a2 2 0 0 1 0-2.8l7.6-7.6a2 2 0 0 1 2.8 0l6 6a2 2 0 0 1 0 2.8L13 19"/><path d="M9.5 7.5l7 7"/></svg>
             <span>Gomma</span>
           </button>
         </div>
-        <input id="trace-label" class="field-inline" type="text" placeholder="Tag (es. passerella, finestra…)" maxlength="50" title="Etichetta opzionale assegnata ai prossimi elementi disegnati" />
-        <div class="tb-sep"></div>
-        <svg id="footprint" viewBox="0 0 96 64" aria-label="Sagoma con nord in alto"></svg>
-        <select id="wall" aria-label="Lato della facciata"></select>
-        <label>H <input type="number" min=".5" max="150" step=".1" id="wall-height"> m</label>
-        <button id="register" type="button">Allinea 4 angoli</button>
-        <span id="alignment"></span>
-        <label><input id="checked-wall" type="checkbox"> Verificata</label>
-        <details id="interior"><summary>Avanzate</summary>
-          <label>Quota m <input type="number" step=".1" value="0" min="-10" max="100" id="floor"></label>
-          <label>Arretramento m <input type="number" step=".1" value="0" min="0" max="100" id="inset"></label>
+        <button id="tracer-undo" class="icon-btn compact-btn" type="button" disabled title="Annulla ultima azione (Ctrl+Z)">↶</button>
+        <input id="trace-label" class="field-inline" type="text" placeholder="Tag…" maxlength="50" title="Etichetta opzionale (es. passerella, ingresso A)" />
+        <details id="interior" class="more-menu"><summary>⚙ Opzioni</summary>
+          <div class="menu-popover">
+            <label class="menu-row" title="Quando attiva, questi elementi entrano anche nel modello 3D pubblico">
+              <input id="checked-wall" type="checkbox">
+              <span>Includi nel 3D pubblico (verificata)</span>
+            </label>
+            <div class="menu-sep"></div>
+            <label class="menu-field"><span>Quota da base (m)</span><input type="number" step=".1" value="0" min="-10" max="100" id="floor"></label>
+            <label class="menu-field"><span>Arretramento (m)</span><input type="number" step=".1" value="0" min="0" max="100" id="inset"></label>
+          </div>
         </details>
-        <button class="open-model" type="button">Anteprima 3D</button>
+        <span id="alignment" class="align-pill"></span>
+        <button class="open-model" type="button">Vedi in 3D</button>
         <label id="volume-options" class="hidden">Profondità m <input id="depth" type="number" min=".1" max="25" step=".1" value="1"></label>
         <div id="door-options" class="hidden">
           <input id="room" placeholder="Aula / ingresso" maxlength="60">
@@ -395,8 +415,11 @@
       <div class="trace-help">
         <strong id="source-name"></strong>
         <span id="tool-help"></span>
-        <details><summary>? Guida</summary>
-          1) Acquisisci le 8 viste (autorizzi la scheda Earth una sola volta). 2) Dalla Galleria scegli la foto più chiara. 3) Clicca «Allinea 4 angoli» sulla facciata scelta e poi traccia linee, finestre, porte, volumi, scale o rampe. Gli elementi sullo stesso lato compaiono come guide ciano sulle altre viste allineate.
+        <details><summary>? Come funziona</summary>
+          L’edificio 3D esiste già da OSM + LiDAR: <strong>non devi ricalcare il tetto</strong>.
+          1) Clicca <strong>Calibra muro</strong> e segna i 4 angoli della <strong>parete verticale</strong> (1 basso-sx a terra → 2 basso-dx a terra → 3 alto-dx tetto → 4 alto-sx tetto).
+          2) Disegna <strong>Porte, Finestre, Scale, Rampe o Volumi</strong> su quella parete: si inclinano da soli seguendo la prospettiva.
+          Trascina qualunque angolo/punto per rifinirlo · <strong>tasto destro</strong> elimina · <strong>Ctrl+Z</strong> annulla.
         </details>
       </div>
       <dialog id="preview">
