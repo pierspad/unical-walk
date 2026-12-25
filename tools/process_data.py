@@ -420,9 +420,10 @@ def main() -> int:
         top_z = ground_max + height
         if category == "cubo":
             bridge_z_here = sample_deck_z(cx, cy)
-            # Cubi are grounded into the valley slope and rise well above the bridge
+            # Grounded cleanly just below the lowest hillside corner (no absurd -12m underground box!)
+            # Real UniCal Cubi sit on the valley floor (~5-6m below bridge) and rise ~12.5m above the bridge deck.
             top_z = max(bridge_z_here + 12.5, ground_avg + height)
-            base_z = min(ground_min, bridge_z_here - 10.0)
+            base_z = ground_min - 1.5
 
         # Ensure CCW winding for clean outward normals
         if poly.exterior.is_ccw is False:

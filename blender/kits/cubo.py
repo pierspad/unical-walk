@@ -124,7 +124,7 @@ def build_cubi_batch(
         if len(fp) < 3:
             continue
 
-        base_z = float(b["base_z"]) - 2.5
+        base_z = float(b["base_z"])
         top_z = float(b["top_z"])
         total_h = max(10.0, top_z - base_z)
         levels = max(3, int(round(total_h / 3.8)))
@@ -150,8 +150,8 @@ def build_cubi_batch(
             lobby_z1 = min(top_z - 1.5, deck_z + 3.8)
             upper_z0 = lobby_z1
 
-            # Foundation BELOW lobby floor only so lobby interior stays hollow
-            _create_prism(bm, fp, base_z, lobby_z0 - 0.12, 5, cap_top=True)
+        # Foundation BELOW lobby floor only so lobby interior stays hollow (tightly anchored under hillside)
+            _create_prism(bm, fp, max(base_z, float(b["ground_min"]) - 1.5), lobby_z0 - 0.12, 5, cap_top=True)
 
             # Walkable lobby floor slab (exported separately for crisp raycasting)
             floor_fp = _inset_polygon(fp, 0.16)

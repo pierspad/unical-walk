@@ -132,7 +132,7 @@ def main() -> int:
             print("  -", e)
         return 1
 
-    # Check mathematical clearance along Ponte Pietro Bucci
+    # Check mathematical clearance along Ponte Pietro Bucci AND verify enterable Cubo doorways align with bridge deck!
     bridge_path = ROOT / "data" / "processed" / "bridge.json"
     bldgs_path = ROOT / "data" / "processed" / "buildings.json"
     if bridge_path.exists() and bldgs_path.exists():
@@ -150,6 +150,24 @@ def main() -> int:
             errors.append(f"Bridge walkway blocked by {len(intrusions)} buildings: {intrusions[:5]}")
         else:
             print(f"\nBridge corridor check: OK (0 buildings intruding within {min_clear:.2f} m of centerline)")
+
+        # Verify enterable Cubo presets sit flush on bridge deck (NOT underground!)
+        prof = bdata["profile"]
+        for preset in manifest.get("presets", []):
+            if preset.get("id") == "inside_cubo":
+                px, py, pz = preset["pos"][0], preset["pos"][1], preset["pos"][2]
+                best = min(prof, key=lambda p: (p["x"] - px) ** 2 + (p["y"] - (-pz)) ** 2)
+                delta = py - (best["deck_z"] + 1.75)
+                print(f"Doorway check ({preset['label']}): eye_y={py:.2f}m vs deck+1.75={best['deck_z']+1.75:.2f}m (delta={delta:+.2f}m)")
+                if abs(delta) > 0.6:
+                    errors.append(f"Enterable Cubo doorway misaligned from bridge deck by {delta:+.2f}m")
+
+        # Verify Cubi foundations aren't buried excessively deep below ground_min
+        deep_cubi = [b for b in bldgs if b["category"] == "cubo" and (b["ground_min"] - b["base_z"]) > 4.0]
+        if deep_cubi:
+            errors.append(f"{len(deep_cubi)} Cubi anchored >4m below ground_min")
+        else:
+            print("Cubi foundation check: OK (all anchored cleanly within 0..4m below ground_min)")
 
     if errors:
         print("\nQA RESULT: FAILED")

@@ -182,14 +182,19 @@ def generate_textures(tex_dir: pathlib.Path) -> dict[str, dict]:
     asp_base = np.array([0.19, 0.19, 0.20], dtype=np.float32)
     make_set("asphalt", asp_base[None, None, :] * (0.82 + 0.28 * n_a1[:, :, None] + 0.12 * n_a2[:, :, None]), np.clip(0.76 + 0.18 * (1.0 - n_a2), 0.56, 0.96), 0.5 * n_a1 + 0.5 * n_a2, strength=2.6)
 
-    # 8. Lush Calabrian Mediterranean grass
-    n_g1 = _tileable_noise(rng, s, 5, 4)
-    n_g2 = _tileable_noise(rng, s, 3, 24)
-    grass_green = np.array([0.24, 0.41, 0.16], dtype=np.float32)
-    grass_warm = np.array([0.36, 0.46, 0.20], dtype=np.float32)
-    mix = np.clip(n_g1 * 1.15 - 0.1, 0.0, 1.0)[:, :, None]
-    grass_albedo = (grass_green[None, None, :] * (1.0 - mix * 0.42) + grass_warm[None, None, :] * (mix * 0.42)) * (0.86 + 0.24 * n_g2[:, :, None])
-    make_set("grass", grass_albedo, np.clip(0.86 + 0.10 * (1.0 - n_g2), 0.72, 0.98), 0.6 * n_g1 + 0.4 * n_g2, strength=2.4)
+    # 8. Lush flourishing Calabrian Mediterranean grass (vivid green multi-scale variation, NOT dry yellow!)
+    n_g1 = _tileable_noise(rng, s, 5, 3)   # broad meadow patches
+    n_g2 = _tileable_noise(rng, s, 4, 10)  # mid turf variation
+    n_g3 = _tileable_noise(rng, s, 2, 28)  # fine grass blades
+    grass_deep = np.array([0.11, 0.27, 0.08], dtype=np.float32)
+    grass_mid = np.array([0.19, 0.40, 0.12], dtype=np.float32)
+    grass_bright = np.array([0.27, 0.49, 0.15], dtype=np.float32)
+    m1 = np.clip((n_g1 - 0.2) * 1.4, 0.0, 1.0)[:, :, None]
+    m2 = np.clip((n_g2 - 0.3) * 1.3, 0.0, 1.0)[:, :, None]
+    grass_albedo = grass_deep[None, None, :] * (1.0 - m1) + grass_mid[None, None, :] * m1
+    grass_albedo = grass_albedo * (1.0 - m2 * 0.48) + grass_bright[None, None, :] * (m2 * 0.48)
+    grass_albedo *= (0.88 + 0.24 * n_g3[:, :, None])
+    make_set("grass", grass_albedo, np.clip(0.84 + 0.12 * (1.0 - n_g3), 0.72, 0.98), 0.5 * n_g1 + 0.3 * n_g2 + 0.2 * n_g3, strength=2.6)
 
     # 9. Polifunzionale red-framed horizontal ribbon windows (photos 14 & 15)
     pr_albedo = np.full((s, s, 3), [0.58, 0.17, 0.16], dtype=np.float32)
@@ -301,6 +306,9 @@ def build_material_library(tex_dir: pathlib.Path) -> dict[str, bpy.types.Materia
         root = tex_dir.parent.parent.parent
         cc0 = json.loads(cc0_manifest.read_text(encoding="utf-8"))
         for slot, info in cc0.items():
+            # Keep our lush multi-scale green grass instead of Poly Haven's dry yellow rocky aerial_grass_rock
+            if slot == "grass":
+                continue
             a, r, n = root / info["albedo"], root / info["rough"], root / info["normal"]
             if slot in sets and a.exists() and r.exists() and n.exists():
                 sets[slot] = {"albedo": a, "rough": r, "normal": n, "metallic_val": sets[slot].get("metallic_val", 0.0)}
@@ -320,7 +328,7 @@ def build_material_library(tex_dir: pathlib.Path) -> dict[str, bpy.types.Materia
         "sidewalk_pink": _make_pbr_mat("Mat_SidewalkPink", sets["sidewalk_pink"]),
         "asphalt": _make_pbr_mat("Mat_Asphalt", sets["asphalt"]),
         "grass": _make_pbr_mat("Mat_Grass", sets["grass"]),
-        "grass_park": _make_pbr_mat("Mat_GrassPark", sets["grass"], tint=(0.86, 1.0, 0.80)),
+        "grass_park": _make_pbr_mat("Mat_GrassPark", sets["grass"], tint=(0.82, 1.08, 0.78)),
         "poli_red_ribbon": _make_pbr_mat("Mat_PoliRedRibbon", sets["poli_red_ribbon"]),
         "stucco_warm": _make_pbr_mat("Mat_StuccoWarm", sets["stucco_warm"]),
         "stucco_ochre": _make_pbr_mat("Mat_StuccoOchre", sets["stucco_warm"], tint=(0.95, 0.83, 0.66)),

@@ -37,7 +37,7 @@ Controls: **`[1]`** Walk (click-to-walk / `WASD` / `V` 1st-3rd person) · **`[2]
 MAPILLARY_TOKEN="MLY|..." .venv/bin/python3 tools/fetch_open_photos.py
 ```
 
-Docs: [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [UNITY_VR_GUIDE.md](docs/UNITY_VR_GUIDE.md)
+Docs: [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [UNITY_VR_GUIDE.md](docs/UNITY_VR_GUIDE.md) · [CONTRIBUTING_DATA.md](docs/CONTRIBUTING_DATA.md)
 
 ## Credits & AI Disclosure
 
