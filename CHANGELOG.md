@@ -1,3 +1,10 @@
+# [1.8.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.7.0...v1.8.0) (2026-12-25)
+
+
+### Features
+
+* add A4 checkerboard + 8 AprilTag print kit, fix nanoflann, and organize README ([f733f8a](https://github.com/terrawalk-labs/unical-walk/commit/f733f8adc62cbe78464503e53bf9ebe3bbc6c4b3))
+
 # [1.7.0](https://github.com/pierspad/unical-walk/compare/v1.6.0...v1.7.0) (2026-12-25)
 
 
