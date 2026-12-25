@@ -56,10 +56,12 @@
   },
   "07_polifunzionale_concrete": {
     "status": "OK",
-    "count": 2,
+    "count": 4,
     "description": "Board-formed concrete blocks, pilotis, bright red ribbon windows",
     "files": [
       "polifunzionale_passage.jpg",
+      "polifunzionale_pilotis_pine_railing.jpg",
+      "polifunzionale_ramp_louvers_roof.jpg",
       "polifunzionale_red_ribbons.jpg"
     ]
   },
