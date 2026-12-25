@@ -21,7 +21,6 @@ import math
 import mimetypes
 import pathlib
 import re
-import shutil
 import sys
 import urllib.parse
 from datetime import datetime, timezone
@@ -110,17 +109,16 @@ def _match_open_mapillary_views(building_id: str, lat: float, lon: float, radius
         if dist_m > max_dist or dist_m < 3.0:
             continue
         az_from_bldg = _bearing_deg(lat, lon, cam_lat, cam_lon)
-        bucket_idx = int(((az_from_bldg + 22.5) % 360.0) // 45.0)
+        bucket_idx = int(((az_from_bldg + 180.0 + 22.5) % 360.0) // 45.0)
         direction = DIR_NAMES[bucket_idx]
         az_cam_to_bldg = (az_from_bldg + 180.0) % 360.0
         is_pano = bool(it.get("is_pano"))
         compass = it.get("compass_angle")
         if is_pano or compass is None:
-            diff = 0.0
-        else:
-            diff = abs(((float(compass) - az_cam_to_bldg + 540.0) % 360.0) - 180.0)
-            if diff > 65.0:
-                continue
+            continue
+        diff = abs(((float(compass) - az_cam_to_bldg + 540.0) % 360.0) - 180.0)
+        if diff > 30.0:
+            continue
         # Favor close photos aimed straight at the building (ideal ~14..55m)
         dist_pen = dist_m if dist_m >= 12.0 else (dist_m + (12.0 - dist_m) * 1.5)
         score = dist_pen + diff * 0.4
@@ -140,57 +138,43 @@ def _match_open_mapillary_views(building_id: str, lat: float, lon: float, radius
 
     matched = {d: info for d, (_s, info) in best_per_dir.items()}
 
-    # Persist matched open photos into annotations.json without overwriting user-pasted private photos!
-    if ANNOTATIONS_PATH.exists():
-        ann = json.loads(ANNOTATIONS_PATH.read_text(encoding="utf-8"))
-    else:
-        ann = {"version": "2.0.0", "buildings": {}, "shapes": [], "map_markers": []}
-    ann.setdefault("buildings", {})
-    b_rec = ann["buildings"].setdefault(building_id, {"views": {}, "levels": None, "notes": ""})
-    b_rec.setdefault("views", {})
-    for d, info in matched.items():
-        existing = b_rec["views"].get(d) or {}
-        existing_photo = str(existing.get("photo") or "")
-        if existing_photo and "photos_private" in existing_photo:
-            continue  # Keep user's Google Earth screenshot!
-        b_rec["views"][d] = {
-            **existing,
-            "photo": info["path"],
-            "source": info["source"],
-            "pose": {
-                **(existing.get("pose") or {}),
-                "cam_lat": info["lat"],
-                "cam_lon": info["lon"],
-                "compass_angle": info["compass_angle"],
-                "dist_m": info["dist_m"],
-            },
-            "lines": existing.get("lines") or [],
-            "doors": existing.get("doors") or [],
-        }
-    ann["updated_at"] = datetime.now(timezone.utc).isoformat()
-    ANNOTATIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    ANNOTATIONS_PATH.write_text(json.dumps(ann, ensure_ascii=False, indent=2), encoding="utf-8")
-    build_survey_data.main()
+    # The editor merges candidates with its unsaved changes before saving.
     return {"ok": True, "building_id": building_id, "matched": matched, "count": len(matched)}
 
 
-def _delete_building_media(building_id: str) -> dict:
-    bid = _clean_id(building_id)
-    target = (PRIV_BUILDINGS_DIR / bid).resolve()
-    try:
-        target.relative_to(PRIV_BUILDINGS_DIR.resolve())
-    except ValueError:
-        return {"ok": False, "error": "invalid building id"}
+def _delete_building_media(building_id: str, direction: str | None = None) -> dict:
+    if not building_id or _clean_id(building_id) != building_id or (direction is not None and direction not in VALID_DIRS):
+        return {"ok": False, "error": "invalid building or direction"}
+    target = PRIV_BUILDINGS_DIR / building_id
+    if target.is_symlink():
+        return {"ok": False, "error": "invalid folder"}
     removed = 0
-    if target.exists() and target.is_dir():
-        removed = sum(1 for p in target.iterdir() if p.is_file())
-        shutil.rmtree(target)
-    return {"ok": True, "building_id": bid, "removed_files": removed}
+    directions = [direction] if direction else VALID_DIRS
+    for d in directions:
+        for path in target.glob(f"{building_id}_{d}_*"):
+            if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+                path.unlink()
+                removed += 1
+    # A Mapillary file can belong to several views. Only detach its reference.
+    if ANNOTATIONS_PATH.exists():
+        ann = json.loads(ANNOTATIONS_PATH.read_text())
+        views = ann.get("buildings", {}).get(building_id, {}).get("views", {})
+        for d in directions:
+            if d in views:
+                views[d].pop("photo", None)
+        ANNOTATIONS_PATH.write_text(json.dumps(ann, ensure_ascii=False, indent=2))
+    return {"ok": True, "building_id": building_id, "removed_files": removed}
 
 
 class SurveyHandler(BaseHTTPRequestHandler):
+    def _local_origin(self) -> bool:
+        origin = self.headers.get("Origin")
+        return origin is None or bool(re.fullmatch(r"http://(?:localhost|127\.0\.0\.1)(?::[0-9]+)?", origin))
+
     def _cors(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
+        if self._local_origin() and self.headers.get("Origin"):
+            self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
@@ -281,17 +265,23 @@ class SurveyHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "not found"}, status=404)
 
     def do_DELETE(self) -> None:
+        if not self._local_origin():
+            self.send_error(403)
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/building-media":
-            qs = urllib.parse.parse_qs(parsed.query)
+            qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
             bid = (qs.get("id") or [""])[0]
-            res = _delete_building_media(bid)
+            res = _delete_building_media(bid, qs.get("dir", [None])[0])
             build_survey_data.main()
             self._send_json(res, status=200 if res.get("ok") else 400)
             return
         self._send_json({"error": "unknown endpoint"}, status=404)
 
     def do_POST(self) -> None:
+        if not self._local_origin():
+            self.send_error(403)
+            return
         parsed = urllib.parse.urlparse(self.path)
         route = parsed.path
 
@@ -342,12 +332,14 @@ class SurveyHandler(BaseHTTPRequestHandler):
 
             target_dir = PRIV_BUILDINGS_DIR / bid
             target_dir.mkdir(parents=True, exist_ok=True)
-            # Remove previous image for same direction so folder stays clean
-            for old in target_dir.glob(f"{bid}_{direction}_*"):
-                old.unlink(missing_ok=True)
             filename = f"{bid}_{direction}_h{heading}_t{tilt}{ext}"
             out_path = target_dir / filename
-            out_path.write_bytes(blob)
+            temp = out_path.with_suffix(".tmp")
+            temp.write_bytes(blob)
+            temp.replace(out_path)
+            for old in target_dir.glob(f"{bid}_{direction}_*"):
+                if old != out_path and old.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
+                    old.unlink(missing_ok=True)
             rel = str(out_path.relative_to(ROOT)).replace("\\", "/")
             build_survey_data.main()
             self._send_json({

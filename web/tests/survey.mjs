@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import {chromium} from "playwright-core";
+import {createServer} from "vite";
+
+const server = await createServer({server:{host:"127.0.0.1",port:5195}});
+await server.listen();
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM || "/usr/bin/chromium"});
+try {
+  const page = await browser.newPage({viewport:{width:1366,height:850}});
+  const errors = [];
+  page.on("pageerror", e=>errors.push(e.message));
+  page.setDefaultTimeout(7500);
+  // Static test never touches local annotations.
+  await page.route("**/api/health", route => route.abort());
+  await page.goto(server.resolvedUrls.local[0] + "survey.html");
+  async function select() {
+    await page.waitForSelector("#mode-dot.static");
+    await page.fill("#search-input","30A");
+    await page.locator(".sr-item").filter({hasText:"30A"}).first().click();
+    await page.click('[data-dir="NE"]');
+    assert.match(await page.getAttribute("#tracer-earth-link","href"), /earth\.google\.com.*45h,55t/);
+  }
+  async function discard() {
+    const closed = page.evaluate(() => new Promise(resolve =>
+      document.querySelector("#preview").addEventListener("close", () => resolve(true), {once:true})));
+    await page.click('#preview [value="cancel"]');
+    await closed;
+  }
+  await select();
+  // Test getDisplayMedia with a synthetic browser stream. No external media.
+  await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1440;
+    canvas.height = 900;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0,0,720,900);
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      window.testStream = canvas.captureStream(10);
+      const timer = setInterval(() => {
+        if (!window.testStream.active) return clearInterval(timer);
+        ctx.fillStyle = "#141414";
+        ctx.fillRect(720,0,720,900);
+      }, 50);
+      return window.testStream;
+    };
+  });
+  await page.click("#capture-tab");
+  await page.waitForSelector("#preview[open]");
+  assert.equal(await page.evaluate(()=>window.testStream.active), false);
+  await discard();
+  const png = await page.screenshot();
+  const upload = () => page.setInputFiles("#tracer-file-input",{name:"test.png",mimeType:"image/png",buffer:png});
+  await upload();
+  await discard();
+  assert.equal(await page.isVisible("#remove-view"),false);
+  await upload();
+  await page.click('#preview [value="save"]');
+  await page.waitForSelector("#tracer-empty.hidden",{state:"attached"});
+  await page.click("#register");
+  const rect=await page.locator("#tracer-canvas").boundingBox();
+  const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+  for (const [dx,dy] of [[-300,200],[300,200],[300,-200],[-300,-200]]) await page.mouse.click(x+dx,y+dy);
+  await page.mouse.click(450,400);
+  await page.mouse.click(550,400);
+  assert.match(await page.textContent("#alignment"),/1 elementi 3D/);
+  const popup=page.waitForEvent("popup");
+  await page.click("#align-bar .open-model");
+  const model=await popup;
+  assert.match(model.url(),/preview=w1279361641/);
+  await model.close();
+  await page.reload();
+  await select();
+  await page.waitForSelector("#tracer-empty.hidden",{state:"attached"});
+  page.once("dialog", d=>d.accept());
+  await page.click("#remove-view");
+  await page.waitForSelector("#tracer-empty");
+  const v = await page.evaluate(()=>JSON.parse(localStorage.unical_studio_annotations).buildings.w1279361641.views.NE);
+  assert.equal(v.photo,undefined);
+  assert.equal(v.lines.length,1);
+  await page.click("#tracer-back");
+  await page.click("#tool-surface");
+  for (const [x,y] of [[360,410],[440,412],[450,500]]) await page.mouse.click(x,y);
+  await page.click("#finish-ground");
+  assert.match(await page.textContent("#point-count"),/1 superfici/);
+  assert.deepEqual(errors,[]);
+  console.log("30A · Earth, preview, discard, save, reload, removal and line retention OK");
+} finally {
+  await browser.close();
+  await server.close();
+}

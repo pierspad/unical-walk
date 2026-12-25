@@ -1,13 +1,13 @@
 {
-  "generated_at": "2026-12-25T15:45:05.023081+00:00",
+  "generated_at": "2026-12-25T19:08:22.267570+00:00",
   "mode": "static",
   "totals": {
-    "buildings": 390,
-    "roads": 490,
-    "areas": 117,
+    "buildings": 858,
+    "roads": 816,
+    "areas": 200,
     "benches": 9,
-    "venues": 44,
-    "partial": 0,
+    "venues": 84,
+    "partial": 1,
     "complete": 0,
     "lines_total": 0,
     "pois": 14,
@@ -17,21 +17,49 @@
     "w1279347773": {
       "views_photo": [],
       "views_traced": [],
+      "views_checked": [],
       "lines_count": 0,
       "status": "empty"
+    },
+    "w1279361641": {
+      "views_photo": [
+        "SW"
+      ],
+      "views_traced": [],
+      "views_checked": [],
+      "lines_count": 0,
+      "status": "partial"
     }
   },
   "annotations": {
     "version": "1.0.0",
-    "updated_at": "2026-12-25T15:45:04.992243+00:00",
+    "updated_at": "2026-12-25T17:51:32.073394+00:00",
     "buildings": {
       "w1279347773": {
         "views": {},
         "levels": null,
         "height_m": null,
         "notes": ""
+      },
+      "w1279361641": {
+        "views": {
+          "SW": {
+            "source": "mapillary_cc_by_sa",
+            "pose": {
+              "cam_lat": 39.362842,
+              "cam_lon": 16.226057,
+              "compass_angle": 340.9,
+              "dist_m": 53.2
+            },
+            "lines": [],
+            "doors": []
+          }
+        },
+        "levels": null,
+        "notes": ""
       }
     },
+    "surfaces": [],
     "shapes": [
       {
         "id": "ann_demacs_annex_01",

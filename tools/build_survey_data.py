@@ -119,6 +119,9 @@ def build_campus_map_json() -> dict:
             "lat": round(clat, 6),
             "lon": round(clon, 6),
             "ground_asl_m": round(ref_elev + float(b.get("ground_avg", b.get("base_z", 20.0))), 1),
+            "footprint_m": fp,
+            "ground_m": b["ground_avg"],
+            "height_m": round(float(b.get("height", 0)), 1),
             "levels": round(float(b.get("levels", 2)), 1),
             "radius_m": round(float(radius_m), 1),
             "area_m2": round(float(b.get("area_m2", 0.0)), 1),
@@ -167,7 +170,8 @@ def build_campus_map_json() -> dict:
                 "lon": round(clon, 6),
                 "ground_asl_m": round(ref_elev + 20.0, 1),
                 "levels": 2.0,
-                "radius_m": 16.0,
+                "radius_m": round(max(math.hypot((lo-clon)*math.cos(math.radians(clat)), la-clat)
+                                     for lo, la in coords) * math.pi * EARTH_R / 180, 1),
                 "area_m2": 120.0,
                 "ring": ring,
                 "extra_osm": True,
@@ -179,18 +183,18 @@ def build_campus_map_json() -> dict:
         pts = r.get("points") or []
         if len(pts) < 2:
             continue
-        # Lightly thin dense collinear points to keep JSON snappy
         line_ll = []
-        for idx, p in enumerate(pts):
-            if idx == 0 or idx == len(pts) - 1 or idx % 2 == 0:
-                la, lo = _to_latlon(float(p[0]), float(p[1]), lat0, lon0)
-                line_ll.append([round(lo, 5), round(la, 5)])
+        for p in pts:
+            la, lo = _to_latlon(float(p[0]), float(p[1]), lat0, lon0)
+            line_ll.append([round(lo, 7), round(la, 7)])
         if len(line_ll) < 2:
             continue
         roads_out.append({
             "kind": _road_layer_kind(r.get("highway", "")),
             "name": r.get("name", ""),
             "line": line_ll,
+            "id": r["id"], "width": r["width"], "width_source": r.get("width_source"),
+            "surface": r.get("surface"), "sidewalk": r.get("sidewalk"),
         })
 
     # ALL real OSM areas (parking, green, plaza, water)
@@ -286,6 +290,11 @@ def build_campus_map_json() -> dict:
             round(max_lat if max_lat > -900 else 39.3695, 6),
             round(max_lon if max_lon > -900 else 16.2333, 6),
         ],
+        "trees": [
+            [round(lo, 6), round(la, 6), t.get("source") == "osm"]
+            for t in load_json(ROOT / "data/processed/trees.json", [])
+            for la, lo in [_to_latlon(t["x"], t["y"], lat0, lon0)]
+        ],
         "buildings": buildings_out,
         "roads": roads_out,
         "areas": areas_out,
@@ -337,7 +346,7 @@ def generate(include_local_photos: bool = False) -> dict:
     total_lines = 0
 
     all_ids = set(annotations["buildings"].keys()) | set(local_views.keys())
-    for bid in all_ids:
+    for bid in sorted(all_ids):
         bann = annotations["buildings"].get(bid, {})
         views_map = bann.get("views", {}) if isinstance(bann, dict) else {}
         local_map = local_views.get(bid, {})
@@ -348,7 +357,8 @@ def generate(include_local_photos: bool = False) -> dict:
         )
         lines_n = sum(len(v.get("lines", [])) + len(v.get("doors", [])) for v in views_map.values())
         total_lines += lines_n
-        if len(views_traced) >= 4:
+        checked = [d for d in views_traced if views_map[d].get("registration", {}).get("status") == "checked"]
+        if len(checked) >= 4:
             status = "complete"
             complete_count += 1
         elif views_photo or views_traced or lines_n > 0:
@@ -359,6 +369,7 @@ def generate(include_local_photos: bool = False) -> dict:
         progress[bid] = {
             "views_photo": views_photo,
             "views_traced": views_traced,
+            "views_checked": checked,
             "lines_count": lines_n,
             "status": status,
         }
@@ -380,6 +391,7 @@ def generate(include_local_photos: bool = False) -> dict:
             "version": annotations.get("version", "2.0.0"),
             "updated_at": annotations.get("updated_at", ""),
             "buildings": safe_buildings,
+            "surfaces": annotations.get("surfaces", []),
             "shapes": [{k: val for k, val in s.items() if k != "photo"} for s in annotations.get("shapes", [])],
             "map_markers": annotations.get("map_markers", []),
         }

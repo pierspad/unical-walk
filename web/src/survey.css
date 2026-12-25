@@ -881,3 +881,57 @@ svg {
     max-height: 55vh;
   }
 }
+
+.drawer { overflow-y: auto; }
+.drawer-section, .drawer-head { flex-shrink: 0; }
+.trace-help {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px;
+  padding: 8px 14px; background: #101721; color: #c3cfde; font-size: .78rem; line-height: 1.5;
+}
+.trace-help strong { color: #6ae1ba; }
+.trace-help summary { color: white; cursor: pointer; }
+.trace-help details[open] { max-width: 70ch; }
+.tracer-stage { min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+#tracer-canvas { touch-action: none; }
+#preview {
+  margin: auto; padding: 18px; width: min(94vw, 940px); border-radius: 14px;
+  background: #151c26; color: white; border: 1px solid var(--border);
+}
+#preview::backdrop { background: #030609dc; }
+#preview img { display: block; width: 100%; max-height: 60vh; object-fit: contain; margin: 12px 0; }
+#preview p { margin: 8px 0; font-size: .84rem; }
+#quality { color: #efbe69; }
+@media (max-width: 760px) {
+  .tracer-bar .tb-group, .layers-pill { max-width: 100%; overflow-x: auto; }
+  .tracer-bar .tb-group > *, .layers-pill > * { flex-shrink: 0; }
+  .tracer-bar { max-height: 30vh; overflow-y: auto; }
+  .trace-help { max-height: 18vh; overflow-y: auto; }
+  .topbar .icon-btn span, .topbar .seg-btn span, .topbar .brand { display: none; }
+}
+
+.workbar {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:6px 14px;
+  background:#161f2b; color:#d5dfeb; font-size:12px; border-bottom:1px solid var(--border);
+}
+.workbar :is(select,input:not([type=checkbox]),button) {
+  font:inherit; border:1px solid #42536a; background:#0f151e; color:inherit; border-radius:6px; padding:6px;
+}
+.workbar button:hover, .workbar button.active { background:#974330; }
+.workbar button:disabled { opacity:.5; }
+.workbar input[type=number] { width:68px; }
+.workbar .open-model {background:#216755; color:white;}
+#footprint { width:86px; height:54px; stroke:none; fill:none; }
+#alignment { color:#efbd76; }
+#surface-panel { position:absolute; top:10px; left:12px; right:12px; z-index:20; border-radius:10px; }
+#align-bar {max-height:24vh; overflow:auto;}
+.delay {font-size:12px;}
+@media(max-width:760px) {
+  #tool-surface { font-size:10px; padding:4px; }
+  .topbar { overflow-x:auto; }
+  .topbar:focus-within { overflow:visible; }
+  .topbar .tb-group, .topbar {gap:3px;}
+  .topbar .icon-btn, .topbar .seg-btn {padding:0 5px;}
+  .topbar {padding:0 4px;}
+  .search-results {position:fixed;top:44px;left:5px;right:5px;}
+}
+#ortho-panel {position:absolute; left:12px; bottom:54px; border-radius:9px; z-index:16;}

@@ -25,9 +25,9 @@ if [[ ! -f "exports/web/unical_campus.glb" || ! -f "web/public/models/unical_cam
   .venv/bin/python3 tools/analyze_photos.py
   echo ">>> [2/4] Pipeline Blender + Export Unity/Web + QA..."
   if [[ "$RENDER" -eq 1 ]]; then
-    .venv/bin/python3 tools/build_all.py --skip-fetch
+    .venv/bin/python3 tools/build_all.py
   else
-    .venv/bin/python3 tools/build_all.py --skip-fetch --no-render
+    .venv/bin/python3 tools/build_all.py --no-render
   fi
   echo ">>> [3/4] Generazione dati Mappa Dati & GUI Rilievi..."
   .venv/bin/python3 tools/survey_campus.py || true
@@ -45,7 +45,7 @@ if [[ ! -f "web/public/survey/survey_data.json" ]]; then
   .venv/bin/python3 tools/build_survey_data.py
 fi
 
-if [[ ! -f "web/dist/survey.html" ]]; then
+if [[ ! -f "web/dist/survey.html" ]] || [[ -n "$(find web/src web/survey.html web/index.html -newer web/dist/survey.html -print -quit)" ]]; then
   echo ">>> Build iniziale GUI Rilievi..."
   (cd web && npm run build)
 fi

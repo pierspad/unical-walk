@@ -60,7 +60,11 @@ export function loadingProgress() {
     },
     finish(error) {
       clearInterval(timer);
+      const overlay = document.querySelector("#loading");
       if (error) {
+        document.querySelector("#landing-actions")?.classList.remove("hidden");
+        document.querySelector("#btn-enter-explore")?.classList.add("hidden");
+        document.querySelector("#loading-progress-wrap")?.classList.remove("hidden");
         title.textContent = "Errore durante la fase “" + phases[index][0] + "”";
         detail.textContent = "Ricarica la pagina per riprovare.";
         return;
@@ -73,7 +77,11 @@ export function loadingProgress() {
       bar.style.width = "100%";
       title.textContent = "Campus pronto";
       detail.textContent = "100%";
-      setTimeout(() => document.querySelector("#loading").classList.add("hidden"), 180);
+      overlay.dataset.ready = "1";
+      // Only dismiss automatically if the user already clicked "Esplora UniCal"
+      if (overlay.dataset.entered === "1") {
+        setTimeout(() => overlay.classList.add("hidden"), 160);
+      }
     }
   };
 }

@@ -1,3 +1,4 @@
+import {reconstruction} from "./reconstruction.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import { loadingProgress, paint } from "./loading.js";
 import "./styles.css";
@@ -40,9 +41,22 @@ const touchStickZone = document.querySelector("#touch-stick-zone");
 const touchStickKnob = document.querySelector("#touch-stick-knob");
 const touchJumpBtn = document.querySelector("#touch-jump");
 const touchFpvBtn = document.querySelector("#touch-fpv");
+const minimapWrap = document.querySelector("#minimap-wrap");
+const minimapBackdrop = document.querySelector("#minimap-backdrop");
 const minimap = document.querySelector("#minimap");
 const mmCtx = minimap.getContext("2d");
 const mmZoomBtn = document.querySelector("#mm-zoom-btn");
+const mmExpandBtn = document.querySelector("#mm-expand-btn");
+
+const HUD_MINUS_SVG = `<svg class="ico" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>`;
+const HUD_PLUS_SVG = `<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`;
+const MM_EXPAND_SVG = `<svg class="ico sm" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
+const MM_SHRINK_SVG = `<svg class="ico sm" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>`;
+
+function syncHudIcon() {
+  toggleHudBtn.setAttribute("aria-expanded",String(!hudEl.classList.contains("collapsed")));
+  toggleHudBtn.innerHTML = hudEl.classList.contains("collapsed") ? HUD_PLUS_SVG : HUD_MINUS_SVG;
+}
 
 // --- Mobile / touch detection ---
 const isTouchOrMobile =
@@ -51,18 +65,42 @@ const isTouchOrMobile =
 
 if (isTouchOrMobile) {
   hudEl.classList.add("collapsed");
-  toggleHudBtn.textContent = "+";
 }
+syncHudIcon();
 
-toggleHudBtn.addEventListener("click", () => {
+function toggleHudCollapse() {
   hudEl.classList.toggle("collapsed");
-  toggleHudBtn.textContent = hudEl.classList.contains("collapsed") ? "+" : "−";
-});
+  syncHudIcon();
+}
+toggleHudBtn.addEventListener("click", toggleHudCollapse);
 
-// --- Minimap pan & zoom state (centered & zero-void by default!) ---
-let mmZoom = 0.25; // 0.25 = crisp local campus zoom, 1.0 = max fit with zero void borders
+// --- Minimap pan, zoom & M-expand state ---
+let mmZoom = 0.25;
 let mmFollowPlayer = true;
+let mmExpanded = false;
 let mmCenter = { x: 0, z: 0, initialized: false };
+
+function setMinimapExpanded(next) {
+  mmExpanded = Boolean(next);
+  minimapWrap?.classList.toggle("expanded", mmExpanded);
+  minimapBackdrop?.classList.toggle("hidden", !mmExpanded);
+  if (mmExpandBtn) mmExpandBtn.innerHTML = mmExpanded ? MM_SHRINK_SVG : MM_EXPAND_SVG;
+  if (mmExpanded) {
+    if (document.pointerLockElement === renderer.domElement) document.exitPointerLock?.();
+    mmZoom = Math.max(mmZoom, 0.72);
+    mmFollowPlayer = false;
+  } else {
+    mmZoom = 0.25;
+    mmFollowPlayer = true;
+  }
+  updateMmBtnLabel();
+  requestAnimationFrame(() => syncMinimapResolution());
+}
+mmExpandBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setMinimapExpanded(!mmExpanded);
+});
+minimapBackdrop?.addEventListener("click", () => setMinimapExpanded(false));
 
 function updateMmBtnLabel() {
   if (!mmZoomBtn) return;
@@ -693,6 +731,9 @@ const ominoState = {
   grounded: true,
   camYaw: 0,
   camPitch: 0.02, // level horizon in FPV
+  targetCamYaw: 0,
+  targetCamPitch: 0.02,
+  smoothEyeY: 26.68,
   camDist: 7.5,
   targetWalk: null,
   bobPhase: 0,
@@ -704,6 +745,7 @@ const carState = {
   speed: 0,
   pitch: 0,
   camYawOffset: 0,
+  targetCamYawOffset: 0,
 };
 
 // Touch joystick state
@@ -777,6 +819,7 @@ function setDeckLevel(level) {
     ominoState.vel.set(0,0,0);
     ominoState.velY = 0;
     ominoState.grounded = true;
+    ominoState.smoothEyeY = pos.y + 1.68;
     ominoState.targetWalk = null;
   }
   refreshShadow(pos, true);
@@ -803,27 +846,37 @@ document.addEventListener("pointerlockchange", () => {
   crosshairEl?.classList.toggle("visible", pointerLocked && mode === "omino" && fpv);
   updateFpsPrompt();
   if (lockPointerBtn) {
-    lockPointerBtn.textContent = pointerLocked ? "Esci Mouse (Esc)" : "🎯 Mouse Libero (F)";
     lockPointerBtn.classList.toggle("active", pointerLocked);
+    lockPointerBtn.title = pointerLocked ? "Esci mouse-look (Esc)" : "Blocca mouse (F)";
   }
 });
 lockPointerBtn?.addEventListener("click", togglePointerLock);
+
+function toggleInterface() {
+  setMinimapExpanded(false);
+  document.exitPointerLock?.();
+  document.body.classList.toggle("no-hud");
+}
+document.querySelector("#hide-hud").onclick=toggleInterface;
+document.querySelector("#restore-hud").onclick=toggleInterface;
 
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
     e.preventDefault();
   }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   keys.add(e.code);
+  if (e.code === "KeyU") toggleInterface();
+  if (e.code === "KeyM") document.body.classList.remove("no-hud");
   if (e.code === "Digit1") setMode("omino");
   if (e.code === "Digit2") setMode("car");
   if (e.code === "Digit3") setMode("orbit");
   if (e.code === "KeyV" && mode === "omino") toggleFpv();
   if (e.code === "KeyF" && mode === "omino") togglePointerLock();
-  if (e.code === "KeyM") {
-    hudEl.classList.toggle("collapsed");
-    toggleHudBtn.textContent = hudEl.classList.contains("collapsed") ? "+" : "−";
-  }
+  if (e.code === "KeyM") setMinimapExpanded(!mmExpanded);
+  if (e.code === "KeyH") toggleHudCollapse();
+  if (e.code === "Escape" && mmExpanded) setMinimapExpanded(false);
   if (e.code === "KeyR") resetActiveSpawn();
   if (e.code === "KeyL") setDeckLevel(currentDeck === "upper" ? "lower" : "upper");
 });
@@ -846,7 +899,7 @@ function indexWalls(walls) {
   }
 }
 
-function resolveBuildingCollision(pos, radius = 0.55) {
+function resolveBuildingCollision(pos, radius = 0.42) {
   const cols = manifest?.colliders;
   if (cols && cols.length) {
     for (let i = 0; i < cols.length; i++) {
@@ -877,7 +930,7 @@ function resolveBuildingCollision(pos, radius = 0.55) {
   const walls = wallCells.get(cell(pos.x) + "," + cell(pos.z));
   if (walls && walls.length) {
     for (let i = 0; i < walls.length; i++) {
-      const [ax, az, bx, bz, y0, y1] = walls[i];
+      const [ax, az, bx, bz, y0, y1, pad = 0.22] = walls[i];
       if (pos.y < y0 || pos.y > y1) continue;
       const abx = bx - ax, abz = bz - az;
       const ab2 = abx * abx + abz * abz;
@@ -887,7 +940,7 @@ function resolveBuildingCollision(pos, radius = 0.55) {
       const pz = az + abz * t;
       const dx = pos.x - px, dz = pos.z - pz;
       const d2 = dx * dx + dz * dz;
-      const minD = radius + 0.22;
+      const minD = radius + pad;
       if (d2 < minD * minD && d2 > 1e-6) {
         const d = Math.sqrt(d2);
         pos.x += (dx / d) * (minD - d);
@@ -897,11 +950,24 @@ function resolveBuildingCollision(pos, radius = 0.55) {
   }
 }
 
+function moveWithSubsteps(pos, dx, dz, radius = 0.42) {
+  const dist = Math.hypot(dx, dz);
+  const steps = Math.max(1, Math.ceil(dist / 0.28));
+  const sx = dx / steps;
+  const sz = dz / steps;
+  for (let s = 0; s < steps; s++) {
+    pos.x += sx;
+    pos.z += sz;
+    resolveBuildingCollision(pos, radius);
+  }
+}
+
 function toggleFpv() {
   fpv = !fpv;
   viewLabelEl.textContent = fpv ? "1ª Persona" : "3ª Persona";
   omino.visible = !fpv && mode === "omino";
   ominoState.camPitch = fpv ? 0.02 : 0.25;
+  ominoState.targetCamPitch = ominoState.camPitch;
   crosshairEl?.classList.toggle("visible", pointerLocked && mode === "omino" && fpv);
 }
 toggleFpvBtn.addEventListener("click", toggleFpv);
@@ -930,10 +996,10 @@ function setMode(next) {
   updateFpsPrompt();
 
   if (mode === "omino") {
-    modeHint.textContent = "Clicca sulla scena per mouse-look · ESC menù · M apri/chiudi · R respawn · Shift sprint · Spazio salta";
+    modeHint.textContent = "Click scena: mouse-look · M mappa · H menù · R respawn";
   } else if (mode === "car") {
     if (document.pointerLockElement) document.exitPointerLock?.();
-    modeHint.textContent = "W/S accelera-frena · A/D sterza · Spazio freno a mano · Shift boost";
+    modeHint.textContent = "WASD guida · Spazio freno · Shift boost · M mappa";
   } else {
     if (document.pointerLockElement) document.exitPointerLock?.();
     modeHint.textContent = "Trascina ruota · Rotella zoom · Destro pan";
@@ -958,7 +1024,10 @@ function resetOminoToSouth() {
   ominoState.grounded = true;
   ominoState.yaw = Math.atan2(s.heading[0], s.heading[2]);
   ominoState.camYaw = ominoState.yaw + Math.PI;
+  ominoState.targetCamYaw = ominoState.camYaw;
   ominoState.camPitch = fpv ? 0.02 : 0.25;
+  ominoState.targetCamPitch = ominoState.camPitch;
+  ominoState.smoothEyeY = gy + 1.68;
   ominoState.targetWalk = null;
   omino.position.copy(ominoState.pos);
   syncDeckButtons("upper");
@@ -1079,12 +1148,14 @@ window.addEventListener("pointermove", (e) => {
   } else {
     return;
   }
-  const sens = (pointerLocked ? 0.0024 : 0.0044) * mouseSens;
+  const sens = (pointerLocked ? 0.0022 : 0.0040) * mouseSens;
+  // Reject browser pointer-lock spike glitches
+  if (pointerLocked && (Math.abs(dx) > 160 || Math.abs(dy) > 160)) return;
   if (mode === "omino") {
-    ominoState.camYaw -= dx * sens;
-    ominoState.camPitch = THREE.MathUtils.clamp(ominoState.camPitch + dy * sens, -1.25, 1.25);
+    ominoState.targetCamYaw -= dx * sens;
+    ominoState.targetCamPitch = THREE.MathUtils.clamp(ominoState.targetCamPitch + dy * sens, -1.25, 1.25);
   } else if (mode === "car") {
-    carState.camYawOffset -= dx * sens;
+    carState.targetCamYawOffset -= dx * sens;
   }
 });
 renderer.domElement.addEventListener("wheel", (e) => {
@@ -1197,7 +1268,37 @@ window.addEventListener("pointerup", (e) => {
   mmDragging = false;
   if (mmMoved < 6) {
     const rect = minimap.getBoundingClientRect();
-    const [wx, wz] = mapToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+
+    // Check clickable POIs first!
+    const pois = manifest?.pois || [];
+    let hitPoi = null;
+    let bestD = mmExpanded ? 24 : 12;
+    for (const poi of pois) {
+      const [px, py] = worldToMap(poi.pos[0], poi.pos[2]);
+      const d = Math.hypot(clickX - px, clickY - py);
+      if (d < bestD) {
+        bestD = d;
+        hitPoi = poi;
+      }
+    }
+    if (hitPoi) {
+      const [wx, wy, wz] = hitPoi.pos;
+      const gy = groundHeightAt(wx, wz, wy + 2.0) ?? wy;
+      syncDeckButtons(hitPoi.deck || "upper");
+      ominoState.pos.set(wx, gy, wz);
+      ominoState.vel.set(0, 0, 0);
+      ominoState.velY = 0;
+      ominoState.smoothEyeY = gy + 1.68;
+      ominoState.targetWalk = null;
+      if (mode === "orbit") setMode("omino");
+      refreshShadow(ominoState.pos, true);
+      if (mmExpanded) setMinimapExpanded(false);
+      return;
+    }
+
+    const [wx, wz] = mapToWorld(clickX, clickY);
     const gy = groundHeightAt(wx, wz, 220);
     if (gy === null) return;
     if (mode === "car") {
@@ -1208,10 +1309,12 @@ window.addEventListener("pointerup", (e) => {
       ominoState.pos.set(wx, gy, wz);
       ominoState.vel.set(0, 0, 0);
       ominoState.velY = 0;
+      ominoState.smoothEyeY = gy + 1.68;
       ominoState.targetWalk = null;
       if (mode === "orbit") setMode("omino");
       refreshShadow(ominoState.pos, true);
     }
+    if (mmExpanded) setMinimapExpanded(false);
   }
 });
 
@@ -1250,6 +1353,55 @@ function renderMinimap3D() {
   const w = minimap.width;
   const h = minimap.height;
   mmCtx.clearRect(0, 0, w, h);
+
+  // Render real OSM named venues inside expanded M minimap when zoomed in
+  if (mmExpanded && mmZoom < 0.65) {
+    mmCtx.font = "500 9px Inter, system-ui, sans-serif";
+    mmCtx.textBaseline = "middle";
+    for (const v of manifest?.venues || []) {
+      const [px, py] = worldToMap(v.pos[0], v.pos[2]);
+      if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
+      mmCtx.strokeStyle = "rgba(238, 242, 246, 0.72)";
+      mmCtx.lineWidth = 1.2;
+      mmCtx.beginPath();
+      mmCtx.arc(px, py, 2.5, 0, Math.PI * 2);
+      mmCtx.stroke();
+      const shortLbl = v.label.length > 22 ? `${v.label.slice(0, 21)}…` : v.label;
+      mmCtx.fillStyle = "rgba(12, 16, 23, 0.75)";
+      const tw = mmCtx.measureText(shortLbl).width;
+      mmCtx.fillRect(px + 4, py - 6, tw + 6, 12);
+      mmCtx.fillStyle = "rgba(203, 213, 225, 0.88)";
+      mmCtx.fillText(shortLbl, px + 7, py + 0.5);
+    }
+  }
+
+  // Render Points of Interest (compact dots, expanded monochrome labeled pins)
+  for (const poi of manifest?.pois || []) {
+    const [px, py] = worldToMap(poi.pos[0], poi.pos[2]);
+    if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
+    if (mmExpanded) {
+      mmCtx.font = "600 10px Inter, system-ui, sans-serif";
+      const label = poi.label;
+      const tw = mmCtx.measureText(label).width;
+      mmCtx.fillStyle = "rgba(12, 16, 23, 0.88)";
+      mmCtx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+      mmCtx.lineWidth = 1;
+      mmCtx.beginPath();
+      mmCtx.roundRect(px + 6, py - 8, tw + 10, 16, 4);
+      mmCtx.fill();
+      mmCtx.stroke();
+      mmCtx.fillStyle = "#eef2f6";
+      mmCtx.textBaseline = "middle";
+      mmCtx.fillText(label, px + 11, py + 0.5);
+    }
+    mmCtx.fillStyle = "#eef2f6";
+    mmCtx.strokeStyle = "#0b0f14";
+    mmCtx.lineWidth = 1.6;
+    mmCtx.beginPath();
+    mmCtx.arc(px, py, mmExpanded ? 4 : 2.6, 0, Math.PI * 2);
+    mmCtx.fill();
+    mmCtx.stroke();
+  }
 
   if (mode === "omino" && ominoState.targetWalk) {
     const [tx, ty] = worldToMap(ominoState.targetWalk.x, ominoState.targetWalk.z);
@@ -1307,7 +1459,10 @@ function goToPreset(p) {
     const dz = p.target[2] - p.pos[2];
     ominoState.yaw = Math.atan2(dx, dz);
     ominoState.camYaw = ominoState.yaw + Math.PI;
+    ominoState.targetCamYaw = ominoState.camYaw;
     ominoState.camPitch = fpv ? 0.02 : 0.22;
+    ominoState.targetCamPitch = ominoState.camPitch;
+    ominoState.smoothEyeY = gy + 1.68;
     ominoState.targetWalk = null;
     mmFollowPlayer = true;
     updateMmBtnLabel();
@@ -1323,7 +1478,88 @@ function goToPreset(p) {
   document.querySelectorAll("#preset-list button").forEach((b) => b.classList.toggle("active", b.dataset.presetId === p.id));
 }
 
-// --- Load Scene ---
+// --- Dual-button landing overlay (silent background preload!) ---
+const loadingOverlayEl = document.querySelector("#loading");
+const landingActionsEl = document.querySelector("#landing-actions");
+const loadingProgressWrapEl = document.querySelector("#loading-progress-wrap");
+const btnEnterExplore = document.querySelector("#btn-enter-explore");
+const btnOpenSurvey = document.querySelector("#btn-open-survey");
+const hudSurveyLink = document.querySelector("#hud-survey-link");
+
+// On local dev (0_start.sh), prefer the dedicated Survey GUI port :5174 when running
+if (["127.0.0.1", "localhost"].includes(window.location.hostname)) {
+  fetch("http://127.0.0.1:5174/api/health", { signal: AbortSignal.timeout(700) })
+    .then((r) => {
+      if (!r.ok) return;
+      if (btnOpenSurvey) btnOpenSurvey.href = "http://127.0.0.1:5174";
+      if (hudSurveyLink) hudSurveyLink.href = "http://127.0.0.1:5174";
+    })
+    .catch(() => {
+      // Fallback to ./survey.html works seamlessly
+    });
+}
+
+btnEnterExplore?.addEventListener("click", () => {
+  if (!loadingOverlayEl) return;
+  loadingOverlayEl.dataset.entered = "1";
+  if (loadingOverlayEl.dataset.ready === "1") {
+    loadingOverlayEl.classList.add("hidden");
+  } else {
+    landingActionsEl?.classList.add("hidden");
+    loadingProgressWrapEl?.classList.remove("hidden");
+  }
+});
+
+const query = new URLSearchParams(location.search);
+const previewId = query.get("preview");
+let focusSurvey = null;
+async function addSurvey(zoneGroups) {
+  const annotations = previewId ? JSON.parse(localStorage.getItem("unical_preview")) :
+    (await (await fetch("./survey/survey_data.json")).json()).annotations;
+  if (!annotations) return;
+  if (!previewId && !annotations.surfaces?.length && !Object.values(annotations.buildings || {}).some(
+    b => Object.values(b.views || {}).some(v=>v.registration?.status==="checked"))) return;
+  const map = await (await fetch("./survey/campus_map.json")).json();
+  const floor = walkableMeshes.filter(o=>/GroundLayers|Terrain/.test(o.name+" "+o.parent.name));
+  const ray = new THREE.Raycaster();
+  ray.firstHitOnly=true;
+  const sample=(x,z)=>{
+    ray.set(new THREE.Vector3(x,300,z),new THREE.Vector3(0,-1,0));
+    return ray.intersectObjects(floor,false)[0]?.point.y;
+  };
+  const group = reconstruction(map,annotations,sample,!!previewId,query.get("dir"),previewId);
+  if (!group.children.length) return;
+  scene.add(group);
+  zoneGroups.set("Rilievi",[group]);
+  group.updateMatrixWorld(true);
+  group.traverse(mesh=>{
+    if (mesh.userData.walkable) walkableMeshes.push(mesh);
+  });
+  const button=document.querySelector("#export-survey");
+  button.classList.remove("hidden");
+  button.onclick=async()=>{
+    const {GLTFExporter}=await import("three/examples/jsm/exporters/GLTFExporter.js");
+    const buffer=await new GLTFExporter().parseAsync(group,{binary:true,onlyVisible:false});
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(new Blob([buffer],{type:"model/gltf-binary"}));
+    link.download="rilievi-unical.glb";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  };
+  if (previewId) {
+    const target=previewId==="ground" ? group.children.at(-1) :
+      group.children.find(g=>g.userData.building===previewId && g.userData.direction===query.get("dir"));
+    if (!target) return;
+    const bounds=new THREE.Box3().setFromObject(target);
+    const center=bounds.getCenter(new THREE.Vector3());
+    const distance=Math.max(6,bounds.getSize(new THREE.Vector3()).length()*1.5);
+    const normal=new THREE.Vector3(0,previewId==="ground"?3:.18,1).normalize().applyQuaternion(target.quaternion);
+    focusSurvey={target:center.toArray(),pos:center.clone().addScaledVector(normal,distance).toArray()};
+    document.querySelector("#survey-status").textContent="Anteprima privata · stime incluse";
+  }
+}
+
+// --- Load Scene (starts silently in background immediately!) ---
 let ready = false;
 async function init() {
   const progress = loadingProgress();
@@ -1380,6 +1616,10 @@ async function init() {
       if (tg) zoneGroups.set("UniCal_Trees", [tg]);
     }
 
+    try { await addSurvey(zoneGroups); } catch (error) {
+      console.error(error);
+      document.querySelector("#survey-status").textContent="Rilievi non disponibili";
+    }
     zoneListEl.innerHTML = "";
     for (const [name, meshes] of zoneGroups.entries()) {
       const label = document.createElement("label");
@@ -1417,7 +1657,10 @@ async function init() {
       ominoState.pos.set(os.pos[0], ogy, os.pos[2]);
       ominoState.yaw = Math.atan2(os.heading[0], os.heading[2]);
       ominoState.camYaw = ominoState.yaw + Math.PI;
+      ominoState.targetCamYaw = ominoState.camYaw;
       ominoState.camPitch = 0.02;
+      ominoState.targetCamPitch = 0.02;
+      ominoState.smoothEyeY = ogy + 1.68;
       omino.position.copy(ominoState.pos);
       mmCenter.x = ominoState.pos.x;
       mmCenter.z = ominoState.pos.z;
@@ -1432,6 +1675,10 @@ async function init() {
 
     setMode("omino");
     refreshShadow(ominoState.pos, true);
+    if (focusSurvey) {
+      goToPreset(focusSurvey);
+      loadingOverlayEl.dataset.entered="1";
+    }
     await renderer.compileAsync(scene, camera);
     ready = true;
     await paint();
@@ -1464,6 +1711,11 @@ const tmpLook = new THREE.Vector3();
 const tmpOffset = new THREE.Vector3();
 
 function updateOmino(dt) {
+  // Frame-rate-independent silky camera look damping
+  const lookSmooth = 1 - Math.exp(-28 * dt);
+  ominoState.camYaw += (ominoState.targetCamYaw - ominoState.camYaw) * lookSmooth;
+  ominoState.camPitch += (ominoState.targetCamPitch - ominoState.camPitch) * lookSmooth;
+
   let moving = false;
   moveDir.set(0, 0, 0);
   tmpFwd.set(-Math.sin(ominoState.camYaw), 0, -Math.cos(ominoState.camYaw));
@@ -1514,23 +1766,52 @@ function updateOmino(dt) {
   ominoState.vel.x = THREE.MathUtils.lerp(ominoState.vel.x, targetVx, blend);
   ominoState.vel.z = THREE.MathUtils.lerp(ominoState.vel.z, targetVz, blend);
 
-  ominoState.pos.x += ominoState.vel.x * dt;
-  ominoState.pos.z += ominoState.vel.z * dt;
-  resolveBuildingCollision(ominoState.pos, 0.55);
+  const prevX = ominoState.pos.x;
+  const prevY = ominoState.pos.y;
+  const prevZ = ominoState.pos.z;
+  const moveDx = ominoState.vel.x * dt;
+  const moveDz = ominoState.vel.z * dt;
+  moveWithSubsteps(ominoState.pos, moveDx, moveDz, 0.42);
 
   // Upward ceiling raycast: prevents jumping through Ponte Coperto into Ponte Scoperto!
-  const ceilingY = ceilingHeightAt(ominoState.pos.x, ominoState.pos.y, ominoState.pos.z, 6.0);
+  let ceilingY = ceilingHeightAt(ominoState.pos.x, ominoState.pos.y, ominoState.pos.z, 6.0);
   const deck = deckAt(ominoState.pos);
   const detectedDeck = deck?.lower != null && Math.abs(ominoState.pos.y-deck.lower) < .85
     ? "lower" : deck && Math.abs(ominoState.pos.y-deck.upper) < .85 ? "upper" : null;
-  if (detectedDeck !== currentDeck && ominoState.grounded) {
+  if (detectedDeck && detectedDeck !== currentDeck && ominoState.grounded) {
     syncDeckButtons(detectedDeck);
   }
 
   // Ground raycast STRICTLY below any ceiling so walking under Ponte Bucci NEVER snaps up!
+  // Also guard against snapping/teleporting up tall ledges, stair flanks, or parapets (> 0.50m step).
+  const MAX_STEP_UP = 0.50;
   const maxProbe = ominoState.pos.y + 0.85;
-  const probeY = ceilingY !== null ? Math.min(maxProbe, ceilingY - 0.12) : maxProbe;
-  const gy = groundHeightAt(ominoState.pos.x, ominoState.pos.z, probeY);
+  let probeY = ceilingY !== null ? Math.min(maxProbe, ceilingY - 0.12) : maxProbe;
+  let gy = groundHeightAt(ominoState.pos.x, ominoState.pos.z, probeY);
+
+  if (ominoState.grounded && gy !== null && gy - prevY > MAX_STEP_UP) {
+    // Reject steep vertical step (e.g. side of stairs / retaining wall) — try sliding along X or Z only.
+    const tryX = ominoState.pos.x;
+    const tryZ = ominoState.pos.z;
+    const gyX = groundHeightAt(tryX, prevZ, prevY + 0.85);
+    const gyZ = groundHeightAt(prevX, tryZ, prevY + 0.85);
+    if (gyX !== null && gyX - prevY <= MAX_STEP_UP) {
+      ominoState.pos.set(tryX, prevY, prevZ);
+      ominoState.vel.z = 0;
+      gy = gyX;
+    } else if (gyZ !== null && gyZ - prevY <= MAX_STEP_UP) {
+      ominoState.pos.set(prevX, prevY, tryZ);
+      ominoState.vel.x = 0;
+      gy = gyZ;
+    } else {
+      ominoState.pos.set(prevX, prevY, prevZ);
+      ominoState.vel.x = 0;
+      ominoState.vel.z = 0;
+      gy = groundHeightAt(prevX, prevZ, prevY + 0.55);
+    }
+    resolveBuildingCollision(ominoState.pos, 0.42);
+    ceilingY = ceilingHeightAt(ominoState.pos.x, ominoState.pos.y, ominoState.pos.z, 6.0);
+  }
 
   // Smooth, stutter-free jump physics!
   const wantJump = keys.has("Space") || touchJumpQueued;
@@ -1609,10 +1890,12 @@ function updateOmino(dt) {
     u.armR.elbow.rotation.x *= 0.82;
   }
 
-  // Camera follow (FPV default with subtle head bob; 3rd-person respects Ponte Coperto soffit)
+  // Camera follow (FPV default with damped eye Y & subtle head bob; 3rd-person respects Ponte Coperto soffit)
   if (fpv) {
-    const bob = ominoState.grounded && horizSpeed > 0.5 ? Math.sin(ominoState.bobPhase) * (sprint ? 0.06 : 0.032) : 0;
-    tmpEye.set(ominoState.pos.x, ominoState.pos.y + 1.68 + bob, ominoState.pos.z);
+    const bob = ominoState.grounded && horizSpeed > 0.5 ? Math.sin(ominoState.bobPhase) * (sprint ? 0.055 : 0.028) : 0;
+    const eyeSmooth = 1 - Math.exp(-18 * dt);
+    ominoState.smoothEyeY += (ominoState.pos.y + 1.68 - ominoState.smoothEyeY) * eyeSmooth;
+    tmpEye.set(ominoState.pos.x, ominoState.smoothEyeY + bob, ominoState.pos.z);
     if (ceilingY !== null) tmpEye.y = Math.min(tmpEye.y, ceilingY - 0.16);
     camera.position.copy(tmpEye);
     tmpLook.set(
@@ -1665,11 +1948,9 @@ function updateCar(dt) {
 
   const fx = Math.sin(carState.yaw);
   const fz = Math.cos(carState.yaw);
-  carState.pos.x += fx * carState.speed * dt;
-  carState.pos.z += fz * carState.speed * dt;
   const beforeX = carState.pos.x, beforeZ = carState.pos.z;
-  resolveBuildingCollision(carState.pos, 1.35);
-  if (Math.hypot(carState.pos.x - beforeX, carState.pos.z - beforeZ) > 0.01) {
+  moveWithSubsteps(carState.pos, fx * carState.speed * dt, fz * carState.speed * dt, 1.35);
+  if (Math.hypot(carState.pos.x - beforeX, carState.pos.z - beforeZ) < Math.hypot(fx * carState.speed * dt, fz * carState.speed * dt) - 0.01) {
     carState.speed *= 0.35;
   }
 
@@ -1691,7 +1972,8 @@ function updateCar(dt) {
 
   carSpeedEl.textContent = `${Math.round(Math.abs(carState.speed) * 3.6)} km/h`;
 
-  carState.camYawOffset *= Math.max(0, 1 - dt * 1.4);
+  carState.targetCamYawOffset *= Math.exp(-1.5 * dt);
+  carState.camYawOffset += (carState.targetCamYawOffset - carState.camYawOffset) * (1 - Math.exp(-14 * dt));
   const camYaw = carState.yaw + carState.camYawOffset;
   tmpEye.set(carState.pos.x - Math.sin(camYaw) * 11.5, carState.pos.y + 4.8, carState.pos.z - Math.cos(camYaw) * 11.5);
   if (ceilingY !== null) tmpEye.y = Math.min(tmpEye.y, ceilingY - 0.45);

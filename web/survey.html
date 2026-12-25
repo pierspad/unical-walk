@@ -28,6 +28,7 @@
           <svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-4h6v4"/></svg>
           <span>Edifici</span>
         </button>
+        <button id="tool-surface" class="seg-btn" type="button" title="Disegna superfici">Suolo</button>
         <button id="tool-area" class="seg-btn" type="button">
           <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5" stroke-dasharray="3 2"/></svg>
           <span>Area</span>
@@ -67,6 +68,14 @@
         </button>
       </div>
 
+      <div id="surface-panel" class="workbar hidden">
+        <select id="material" aria-label="Superficie"><option value="sidewalk">Marciapiede</option><option value="grass">Prato</option><option value="asphalt">Asfalto</option><option value="paving">Pavimentazione</option></select>
+        <span id="point-count">Clicca almeno tre vertici</span>
+        <button id="undo-point">Annulla punto</button>
+        <label><input id="checked-ground" type="checkbox"> Verificato sul posto</label>
+        <button id="finish-ground">Chiudi poligono</button><button id="delete-ground">Rimuovi ultimo</button>
+        <button class="open-model">Anteprima 3D</button>
+      </div>
       <div id="hover-tip" class="hover-tip hidden"></div>
 
       <div class="map-controls">
@@ -87,10 +96,12 @@
         <span><i class="swatch done"></i>Tracciato</span>
       </div>
 
+      <div id="ortho-panel" class="workbar hidden"><label>Opacità <input type="range" min="0" max="1" step=".05" value=".7" id="opacity"></label><button id="clear-ortho">Rimuovi ortofoto</button></div>
       <div class="layers-pill">
         <button class="layer-btn active" data-layer="roads" type="button">Strade</button>
         <button class="layer-btn active" data-layer="footways" type="button">Vialetti</button>
         <button class="layer-btn active" data-layer="venues" type="button">Nomi</button>
+        <button class="layer-btn active" data-layer="trees" title="Verde chiaro per alberi OSM, scuro per posizioni stimate">Alberi</button>
         <button class="layer-btn active" data-layer="benches" type="button">Panchine</button>
       </div>
 
@@ -108,6 +119,10 @@
           <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
           <span id="fetch-btn-label">Scarica Dati Open</span>
         </button>
+        <label class="icon-btn">Sovrapponi ortofoto locale
+          <input id="orthophoto" type="file" accept="image/*" hidden>
+        </label>
+        <span class="meta-line">Usa un’immagine autorizzata con nord in alto. Il rettangolo ne definisce i limiti.</span>
         <div id="area-result" class="meta-line hidden"></div>
       </div>
 
@@ -124,12 +139,15 @@
         </div>
 
         <div class="drawer-section">
-          <button id="btn-auto-acquire" class="icon-btn primary full hidden" type="button">
-            <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-            <span id="acquire-label">Acquisisci viste open</span>
-          </button>
+          <button id="start-earth" class="icon-btn primary full" type="button">Apri prossima vista in Earth</button>
+          <div class="meta-line">N indica lo sguardo verso nord, da sud. La freccia apre Earth con posizione, distanza e inclinazione calcolate.</div>
           <div class="sec-label">8 viste orbitali</div>
           <div id="compass-grid" class="compass-grid"></div>
+          <button id="btn-auto-acquire" class="icon-btn full hidden" type="button">
+            <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span id="acquire-label">Cerca foto stradali Mapillary</span>
+          </button>
+          <button id="export-plan" class="icon-btn full">Scarica inquadrature campus · JSON</button>
         </div>
 
         <div class="drawer-section">
@@ -147,7 +165,7 @@
         <div id="drawer-footer" class="drawer-footer hidden">
           <button id="btn-cleanup-media" class="icon-btn danger full" type="button">
             <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
-            <span>Elimina foto grezze</span>
+            <span>Rimuovi tutte le foto di questo edificio</span>
           </button>
         </div>
       </aside>
@@ -169,10 +187,13 @@
         <div id="tracer-dir-bar" class="dir-bar"></div>
 
         <div class="tb-group">
-          <a id="tracer-earth-link" class="icon-btn" href="#" target="_blank" rel="noopener" title="Apri questo angolo esatto in Google Earth">
+          <a id="tracer-earth-link" class="icon-btn" href="#" target="_blank" rel="noopener" title="Apri questa inquadratura in Google Earth">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
             <span>Earth</span>
           </a>
+          <label class="delay"><input type="checkbox" id="delay"> 15 s</label>
+          <button id="capture-tab" class="icon-btn primary">Acquisisci scheda</button>
+          <button id="remove-view" class="icon-btn danger hidden">Rimuovi foto</button>
           <label class="icon-btn" for="tracer-file-input" title="Scegli file immagine">
             <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
             <span>File</span>
@@ -192,6 +213,8 @@
               <svg viewBox="0 0 24 24"><path d="M4 19h4v-4h4v-4h4V7h4"/></svg>
               <span>Scala</span>
             </button>
+            <button class="seg-btn" data-ttool="volume">Volume</button>
+            <button class="seg-btn" data-ttool="ramp">Rampa</button>
             <button class="seg-btn" data-ttool="erase" type="button" title="Clicca per eliminare">
               <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.2 3c.8-.8 2-.8 2.8 0l5 5c.8.8.8 2 0 2.8L11.8 20"/></svg>
               <span>Gomma</span>
@@ -200,11 +223,56 @@
         </div>
       </div>
 
+      <div class="workbar" id="align-bar">
+        <svg id="footprint" viewBox="0 0 96 64" aria-label="Sagoma con nord in alto"></svg>
+        <select id="wall" aria-label="Lato della facciata"></select>
+        <label>Altezza m <input type="number" min=".5" max="150" step=".1" id="wall-height"></label>
+        <details id="interior"><summary>Posizione muro</summary>
+          <label>Quota dalla base m <input type="number" step=".1" value="0" min="-10" max="100" id="floor"></label>
+          <label>Arretramento m <input type="number" step=".1" value="0" min="0" max="100" id="inset"></label>
+        </details>
+        <button id="register">Allinea 4 angoli</button>
+        <span id="alignment"></span>
+        <label><input id="checked-wall" type="checkbox"> Verificata sul posto</label>
+        <button class="open-model">Anteprima 3D</button>
+        <label id="volume-options" class="hidden">Profondità m <input id="depth" type="number" min=".1" max="25" step=".1" value="1"></label>
+        <div id="door-options" class="hidden">
+          <input id="room" placeholder="Aula / ingresso" maxlength="60">
+          <select id="door-type"><option value="unknown">Tipo incerto</option><option value="single">Singola</option><option value="double">Doppia</option><option value="single-glass">Singola vetrata</option><option value="double-glass">Doppia vetrata</option></select>
+          <select id="panic"><option value="unknown">Maniglione ?</option><option value="yes">Antipanico</option><option value="no">Senza maniglione</option></select>
+          <select id="access"><option value="unknown">Accesso ?</option><option value="ramp">Con rampa</option><option value="flat">A raso</option><option value="steps">Con gradini</option></select>
+        </div>
+        <div id="step-options" class="hidden">
+          <select id="finish"><option value="unknown">Materiale incerto</option><option value="fire">Antincendio metallica</option><option value="rubber">Gomma nera</option><option value="tile">Piastrelle</option><option value="brick">Mattoni</option></select>
+          <label>Larghezza m <input id="run-width" type="number" min=".6" max="6" step=".1" placeholder="1.4"></label>
+          <label id="count-wrap">Gradini <input id="steps" type="number" min="1" max="100" placeholder="Auto"></label>
+        </div>
+      </div>
+      <div class="trace-help">
+        <strong id="source-name"></strong>
+        <span id="tool-help"></span>
+        <details><summary>Come fare il rilievo</summary>
+          Parti da due lati opposti. Usa immagini tue o autorizzate con facciata, tetto e base visibili.
+          Segna solo spigoli certi, ingressi e scale. Ignora ombre, auto, rami e parti nascoste.
+          Aggiungi piani verificati e note su passaggi o dislivelli. Seleziona il bordo della sagoma rivolto verso di te. Allinea i quattro angoli del muro. Solo i tratti sul piano allineato generano geometria. Disegna scale e rampe di profilo, dal basso verso l’alto.
+          In locale salva nel progetto. Online usa Contribuisci per esportare le annotazioni senza immagini.
+        </details>
+      </div>
+      <dialog id="preview">
+        <form method="dialog">
+          <h3 id="preview-title"></h3>
+          <img alt="Anteprima della vista" />
+          <p id="quality"></p>
+          <p>Controlla edificio, nitidezza e direzione. Mantieni i crediti visibili. Usa solo immagini autorizzate.</p>
+          <button class="icon-btn" value="cancel">Scarta</button>
+          <button class="icon-btn primary" value="save">Usa questa vista</button>
+        </form>
+      </dialog>
       <div id="tracer-stage" class="tracer-stage">
         <canvas id="tracer-canvas"></canvas>
         <div id="tracer-empty" class="tracer-empty">
           <svg viewBox="0 0 24 24" class="empty-ico"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 12h8M12 8v8"/></svg>
-          <p id="tracer-empty-msg">Incolla screenshot (Ctrl+V), trascina o usa "Acquisisci viste open"</p>
+          <p id="tracer-empty-msg">Apri Earth e attendi il caricamento 3D. Torna qui e scegli «Acquisisci scheda», oppure incolla una foto con Ctrl+V.</p>
           <a id="tracer-empty-earth" class="icon-btn primary" href="#" target="_blank" rel="noopener">
             <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
             <span>Apri in Google Earth</span>
@@ -238,7 +306,7 @@
               <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
               <span>Scarica annotations.json</span>
             </button>
-            <a id="btn-github-issue" class="icon-btn full" href="https://github.com/pierspad/unical-walk/issues/new" target="_blank" rel="noopener">
+            <a id="btn-github-issue" class="icon-btn full" href="https://github.com/terrawalk-labs/unical-walk/issues/new" target="_blank" rel="noopener">
               <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
               <span>Apri Issue su GitHub</span>
             </a>

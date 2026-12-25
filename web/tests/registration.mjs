@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import {rectify,projectView,suggestedSide} from "../src/registration.js";
+import {reconstruction} from "../src/reconstruction.js";
+import {Box3} from "three";
+
+const oblique=[[.2,.9],[.7,.8],[.9,.2],[.1,.1]];
+assert.deepEqual(oblique.map(rectify(oblique)).map(p=>p.map(Math.round)),[[0,0],[1,0],[1,1],[0,1]]);
+assert.equal(rectify(oblique.reverse()),null);
+assert.equal(rectify([[0,0],[0,0],[1,1],[1,0]]),null);
+const b={id:"test",ground_m:10,footprint_m:[[0,0],[10,0],[10,5],[0,5]]};
+assert.equal(suggestedSide(b,0).index,0);
+const view={registration:{corners:[[0,1],[1,1],[1,0],[0,0]],side:0,height:5,status:"draft"},
+  lines:[{kind:"volume",p0:[.1,.4],p1:[.4,.4],depth:2},
+    {kind:"stair",p0:[.4,1],p1:[.6,.8],steps:6,finish:"fire"},
+    {kind:"ramp",p0:[.7,1],p1:[.95,.96]}],
+  doors:[{x0:.25,x1:.45,y0:.58,y1:1,type:"double-glass",panic:"yes",room:"A1"}]};
+assert.equal(projectView(b,view).features.length,4);
+const map={buildings:[b],origin:{lat:39,lon:16}};
+const ann={buildings:{test:{views:{N:view}}},surfaces:[{kind:"grass",status:"draft",points:[[16,39],[16.0001,39],[16,39.0001]]}]};
+assert.equal(reconstruction(map,ann,()=>10).children.length,0);
+const preview=reconstruction(map,ann,()=>10,true);
+assert.equal(preview.children.length,2);
+const wall=preview.children[0];
+assert.equal(wall.children.filter(o=>o.userData.walkable).length,7);
+assert.equal(wall.children.filter(o=>o.name==="A1").length,2);
+wall.updateMatrixWorld(true);
+const bounds=new Box3().setFromObject(wall.children[0]);
+assert.deepEqual(bounds.min.toArray(),[1,10,0]);
+assert.deepEqual(bounds.max.toArray(),[4,13,2]);
+view.registration.status="checked";
+assert.equal(reconstruction(map,ann,()=>10).children.length,1);
+console.log("Facade registration, geometry, access and confidence OK");

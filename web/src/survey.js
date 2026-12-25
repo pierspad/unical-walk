@@ -1,19 +1,12 @@
 import "./survey.css";
+import {projectView,rectify,sides,suggestedSide,surfaceColors,toWorld} from "./registration.js";
 
 const params = new URLSearchParams(window.location.search);
 const customApi = params.get("api") || "";
 const isLocalHost = ["127.0.0.1", "localhost"].includes(window.location.hostname);
 
-const COMPASS = [
-  { dir: "N", heading: 0 },
-  { dir: "NE", heading: 45 },
-  { dir: "E", heading: 90 },
-  { dir: "SE", heading: 135 },
-  { dir: "S", heading: 180 },
-  { dir: "SW", heading: 225 },
-  { dir: "W", heading: 270 },
-  { dir: "NW", heading: 315 },
-];
+import {COMPASS, computePose, plan} from "./orbits.js";
+import {asUrl, captureTab, localImage, review} from "./screenshots.js";
 
 const EXT_ICON = `<svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>`;
 
@@ -24,7 +17,7 @@ const state = {
   annotations: { version: "2.0.0", buildings: {}, shapes: [], map_markers: [] },
   localViews: {},
   mode: "buildings", // 'buildings' | 'area'
-  layers: { roads: true, footways: true, venues: true, benches: true },
+  layers: { trees: true, roads: true, footways: true, venues: true, benches: true },
   selectedId: null,
   hoveredId: null,
   view: { cx: 16.226, cy: 39.3612, scale: 62000 },
@@ -116,16 +109,6 @@ function ensureBuildingRecord(id) {
   return state.annotations.buildings[id];
 }
 
-function computePose(b, dir, heading) {
-  const dist = Math.round(Math.min(160, Math.max(55, (b.radius_m || 20) * 3.2)));
-  const tilt = 60;
-  const alt = Math.round((b.ground_asl_m || 210) + ((b.levels || 3) * 3.5) * 0.4);
-  const earth_url =
-    `https://earth.google.com/web/@${b.lat.toFixed(7)},${b.lon.toFixed(7)},` +
-    `${alt}a,${dist}d,35y,${heading}h,${tilt}t,0r`;
-  return { dir, lat: b.lat, lon: b.lon, alt_m: alt, dist_m: dist, heading_deg: heading, tilt_deg: tilt, earth_url };
-}
-
 function viewPhotoRel(id, dir) {
   return state.localViews[id]?.[dir] || state.annotations.buildings?.[id]?.views?.[dir]?.photo || "";
 }
@@ -141,13 +124,14 @@ function viewState(id, dir) {
 
 function buildingStatus(id) {
   let photoCount = 0;
-  let tracedCount = 0;
+  let tracedCount = 0, checkedCount = 0;
   for (const c of COMPASS) {
     const vs = viewState(id, c.dir);
     if (vs.hasPhoto) photoCount++;
     if (vs.linesN > 0) tracedCount++;
+    if (vs.linesN && state.annotations.buildings[id].views[c.dir].registration?.status==="checked") checkedCount++;
   }
-  if (tracedCount >= 4) return { status: "complete", photoCount, tracedCount };
+  if (checkedCount >= 4) return { status: "complete", photoCount, tracedCount };
   if (photoCount > 0 || tracedCount > 0) return { status: "partial", photoCount, tracedCount };
   return { status: "empty", photoCount: 0, tracedCount: 0 };
 }
@@ -169,19 +153,23 @@ async function saveToRepo(silent = false) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(state.annotations),
-  });
-  if (!r.ok) {
-    if (!silent) toast("Errore salvataggio");
-    return;
+  }).catch(() => null);
+  if (!r?.ok) {
+    toast("Annotazioni non salvate. Riprova con Salva.", 4500);
+    return false;
   }
   if (!silent) {
     const res = await r.json();
     toast(`Salvato · ${res.buildings} edifici · ${res.lines} elementi`);
   }
+  return true;
 }
 
+function contribution() {
+  return JSON.stringify(state.annotations,(key,value)=>key==="photo"?undefined:value,2);
+}
 function exportJson() {
-  const blob = new Blob([JSON.stringify(state.annotations, null, 2)], { type: "application/json" });
+  const blob = new Blob([contribution()], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "annotations.json";
@@ -203,7 +191,7 @@ function openContribModal() {
   const body = encodeURIComponent(
     `Ho annotato ${bCount} edifici (${lCount} elementi) dalla mappa online di UniCal.\n\nAllega o incolla qui sotto il contenuto di annotations.json:\n\n\`\`\`json\n\n\`\`\``
   );
-  els.btnGithubIssue.href = `https://github.com/pierspad/unical-walk/issues/new?title=${title}&body=${body}`;
+  els.btnGithubIssue.href = `https://github.com/terrawalk-labs/unical-walk/issues/new?title=${title}&body=${body}`;
   els.contribModal.classList.remove("hidden");
 }
 
@@ -215,7 +203,7 @@ els.contribModal.addEventListener("click", (e) => {
 els.btnExportJson.addEventListener("click", exportJson);
 els.btnCopyJson.addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(JSON.stringify(state.annotations, null, 2));
+    await navigator.clipboard.writeText(contribution());
     toast("JSON copiato negli appunti");
   } catch {
     exportJson();
@@ -292,6 +280,7 @@ async function init() {
   }
 
   resetMapView();
+  if (els.searchInput.value) runSearch(els.searchInput.value);
 }
 
 // --- Search (buildings + named venues + POIs) ---
@@ -326,9 +315,10 @@ function runSearch(query) {
       btn.addEventListener("click", () => {
         const item = hits[Number(btn.dataset.hi)];
         if (state.tracerOpen) closeTracer();
+        setMapMode("buildings");
         state.view.cx = item.lon;
         state.view.cy = item.lat;
-        state.view.scale = Math.max(state.view.scale, 130000);
+        state.view.scale = Math.max(state.view.scale, item.building ? 285000 : 130000);
         els.searchResults.classList.add("hidden");
         els.searchInput.value = item.label;
         if (item.building) openDrawer(item.building);
@@ -415,11 +405,33 @@ function resetMapView() {
   state.view.cx = (b[1] + b[3]) * 0.5;
   state.view.cy = (b[0] + b[2]) * 0.5;
   const rect = els.mapCanvas.getBoundingClientRect();
-  const rh = Math.max(300, rect.height || 640);
-  state.view.scale = (rh * 0.84) / Math.max(0.004, b[2] - b[0]);
+  state.view.scale = 0.9 * Math.min(
+    rect.height / Math.max(0.004, b[2] - b[0]),
+    rect.width / (COS_LAT * Math.max(0.004, b[3] - b[1]))
+  );
   drawMap();
 }
 
+let ortho=null;
+document.querySelector("#orthophoto").onchange=async e=>{
+  const file=e.target.files[0];
+  const bounds=state.areaRect;
+  if (!file || !bounds) return;
+  e.target.value="";
+  try {
+    const img=await createImageBitmap(file);
+    ortho?.img.close();
+    ortho={img,...bounds};
+    byId("ortho-panel").classList.remove("hidden");
+    setMapMode("surface");
+  } catch {toast("Ortofoto non leggibile");}
+};
+document.querySelector("#opacity").oninput=drawMap;
+document.querySelector("#clear-ortho").onclick=()=>{
+  ortho?.img.close(); ortho=null;
+  byId("ortho-panel").classList.add("hidden");
+  drawMap();
+};
 function drawMap() {
   if (!state.mapData || state.tracerOpen) return;
   const { dpr, rw, rh } = syncCanvas(els.mapCanvas);
@@ -429,6 +441,13 @@ function drawMap() {
   ctx.fillStyle = "#0b0f14";
   ctx.fillRect(0, 0, rw, rh);
 
+  if (ortho) {
+    const [x,y]=llToPx(ortho.w,ortho.n,rw,rh);
+    const [x1,y1]=llToPx(ortho.e,ortho.s,rw,rh);
+    ctx.globalAlpha=Number(byId("opacity").value);
+    ctx.drawImage(ortho.img,x,y,x1-x,y1-y);
+    ctx.globalAlpha=1;
+  }
   // 1. Real OSM areas (green, parking, plaza, water)
   for (const a of state.mapData.areas || []) {
     if (!a.ring?.length) continue;
@@ -444,6 +463,17 @@ function drawMap() {
     else if (a.kind === "water") ctx.fillStyle = "rgba(37, 99, 138, 0.36)";
     else ctx.fillStyle = "rgba(100, 116, 139, 0.20)";
     ctx.fill();
+  }
+
+  if (state.layers.trees) {
+    for (const [lo, la, mapped] of state.mapData.trees || []) {
+      const [x,y] = llToPx(lo, la, rw, rh);
+      if (x < 0 || y < 0 || x > rw || y > rh) continue;
+      ctx.fillStyle = mapped ? "#62ce92" : "#25513f99";
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(mapped ? 2 : 1, state.view.scale * 0.000022), 0, Math.PI*2);
+      ctx.fill();
+    }
   }
 
   // 2. ALL real OSM roads, service roads, footways & steps
@@ -571,6 +601,7 @@ function drawMap() {
     }
   }
 
+  drawSurfaces(ctx,rw,rh);
   // 7. Drawn Area rectangle
   if (state.areaRect) {
     const { s, w, n, e } = state.areaRect;
@@ -623,8 +654,8 @@ function openDrawer(b) {
     });
   });
 
-  const hasLocalPhotos = Object.keys(state.localViews[b.id] || {}).length > 0;
-  els.drawerFooter.classList.toggle("hidden", !(state.localMode && hasLocalPhotos));
+  const hasLocalPhotos = COMPASS.some(c => viewPhotoRel(b.id, c.dir));
+  els.drawerFooter.classList.toggle("hidden", !hasLocalPhotos);
   els.drawer.classList.remove("hidden");
   drawMap();
 }
@@ -649,7 +680,21 @@ els.bNote.addEventListener("input", () => {
   persistLocal();
 });
 
-// 1-Click Auto-Acquire local open Mapillary street-level views matched by GPS bearing!
+document.querySelector("#start-earth").onclick = () => {
+  const b = getBuilding(state.selectedId);
+  const next = COMPASS.find(c => !viewPhotoRel(b.id, c.dir) && !viewState(b.id,c.dir).linesN) || COMPASS[0];
+  const pose = computePose(b, next.dir, next.heading);
+  openTracer(b, pose);
+  window.open(pose.earth_url, "_blank", "noopener");
+};
+document.querySelector("#export-plan").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(plan(state.mapData.buildings))], {type:"application/json"}));
+  a.download = "earth-views.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
 els.btnAutoAcquire.addEventListener("click", async () => {
   if (!state.localMode || !state.selectedId) return;
   const b = getBuilding(state.selectedId);
@@ -665,9 +710,11 @@ els.btnAutoAcquire.addEventListener("click", async () => {
     const res = await r.json();
     if (!r.ok || !res.ok) throw new Error(res.error || "Errore");
     const rec = ensureBuildingRecord(b.id);
+    let count = 0;
     for (const [d, info] of Object.entries(res.matched || {})) {
       const existing = rec.views[d] || {};
-      if (existing.photo && String(existing.photo).includes("photos_private")) continue;
+      if (viewPhotoRel(b.id,d) || viewState(b.id,d).linesN) continue;
+      count++;
       rec.views[d] = {
         ...existing,
         photo: info.path,
@@ -677,31 +724,46 @@ els.btnAutoAcquire.addEventListener("click", async () => {
         doors: existing.doors || [],
       };
     }
-    toast(res.count > 0 ? `Trovate ${res.count}/8 viste open (Mapillary)` : "Nessuna foto Mapillary vicina — usa Earth + Ctrl+V");
-    openDrawer(b);
+    if (count && !await saveToRepo(true)) return;
+    toast(count ? `Aggiunte ${count} foto stradali Mapillary` : "Nessuna nuova foto stradale disponibile");
+    if (state.selectedId === b.id && !state.tracerOpen) openDrawer(b);
   } catch (err) {
     toast(String(err.message || err));
   } finally {
     els.btnAutoAcquire.disabled = false;
-    els.acquireLabel.textContent = "Acquisisci viste open";
+    els.acquireLabel.textContent = "Cerca foto stradali Mapillary";
   }
 });
 
-els.btnCleanup.addEventListener("click", async () => {
-  if (!state.localMode || !state.selectedId) return;
-  const b = getBuilding(state.selectedId);
-  const r = await fetch(`${state.apiBase}/api/cleanup-building`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ building_id: state.selectedId }),
-  });
-  if (r.ok) {
-    const res = await r.json();
-    delete state.localViews[state.selectedId];
-    toast(`Rimosse ${res.removed_files} foto grezze`);
-    if (b) openDrawer(b);
-  }
-});
+const removeButton = document.querySelector("#remove-view");
+async function removePhotos(dir) {
+  const id = state.selectedId;
+  const b = getBuilding(id);
+  const dirs = dir ? [dir] : COMPASS.map(c => c.dir);
+  if (!confirm(`${b.name} · Rimuovere ${dir ? "la foto " + dir : "tutte le foto"}? Linee e porte saranno conservate. Le foto Mapillary verranno solo scollegate.`)) return;
+  try {
+    if (state.localMode) {
+      const qs = new URLSearchParams({id});
+      if (dir) qs.set("dir", dir);
+      const r = await fetch(`${state.apiBase}/api/building-media?${qs}`, {method:"DELETE"});
+      if (!r.ok) throw Error("Rimozione fallita");
+    }
+    for (const d of dirs) {
+      const v = ensureBuildingRecord(id).views[d];
+      if (v?.photo?.startsWith("local:")) await localImage(v.photo, "remove");
+      if (v) delete v.photo;
+      if (state.localViews[id]) delete state.localViews[id][d];
+    }
+    persistLocal();
+    if (state.localMode && !await saveToRepo(true)) return;
+    if (id !== state.selectedId) return;
+    if (!state.tracerOpen) openDrawer(b);
+    else if (dir === state.tracerDir) openTracer(b, computePose(b,dir,state.tracerPose.heading_deg));
+    toast("Foto rimosse");
+  } catch (err) { toast(err.message); }
+}
+removeButton.onclick = () => removePhotos(state.tracerDir);
+els.btnCleanup.onclick = () => removePhotos(null);
 
 // --- Map Pointer Interactions ---
 let mapDrag = null;
@@ -756,9 +818,19 @@ window.addEventListener("pointermove", (e) => {
       state.hoveredId = nextId;
       drawMap();
     }
-    if (hit) {
-      const st = buildingStatus(hit.id);
-      els.hoverTip.textContent = `${hit.name} · ${st.tracedCount}/8`;
+    let road;
+    if (!hit && state.view.scale>70000) {
+      const tolerance=6/state.view.scale;
+      road=state.mapData.roads.find(r=>r.line.some(([x,y],i)=>{
+        if (!i) return false;
+        const [a,b]=r.line[i-1];
+        return pointSegDist(lon*COS_LAT,lat,a*COS_LAT,b,x*COS_LAT,y)<tolerance;
+      }));
+    }
+    if (hit || road) {
+      const st = hit && buildingStatus(hit.id);
+      els.hoverTip.textContent = hit ? `${hit.name} · ${st.tracedCount}/8` :
+        `${road.name || road.id} · ${road.width} m (${road.width_source==="osm"?"OSM":"stima"}) · ${road.surface || "fondo ignoto"}`;
       els.hoverTip.style.left = `${e.clientX + 12}px`;
       els.hoverTip.style.top = `${e.clientY + 12}px`;
       els.hoverTip.classList.remove("hidden");
@@ -774,7 +846,7 @@ window.addEventListener("pointerup", (e) => {
   if (areaStartLL) {
     areaStartLL = null;
     const r = state.areaRect;
-    if (r && r.n - r.s > 0.0003 && r.e - r.w > 0.0003) {
+    if (r && r.n - r.s > 0.00004 && r.e - r.w > 0.00004) {
       const hKm = (r.n - r.s) * 111.32;
       const wKm = (r.e - r.w) * 111.32 * COS_LAT;
       els.areaMeta.textContent =
@@ -796,6 +868,12 @@ window.addEventListener("pointerup", (e) => {
 
   const rect = els.mapCanvas.getBoundingClientRect();
   const [lon, lat] = pxToLl(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+  if (state.mode==="surface") {
+    if (groundPoints.length>=128) return toast("Massimo 128 vertici");
+    groundPoints.push([lon,lat]);
+    drawMap();
+    return;
+  }
   const hit = hitTestBuilding(lon, lat);
   if (hit) openDrawer(hit);
 });
@@ -824,6 +902,10 @@ els.btnReset.addEventListener("click", resetMapView);
 function setMapMode(next) {
   state.mode = next;
   if (state.tracerOpen) closeTracer();
+  byId("tool-surface").classList.toggle("active",next==="surface");
+  byId("surface-panel").classList.toggle("hidden",next!=="surface");
+  els.guideBar.classList.toggle("hidden", next==="surface" || localStorage.getItem("unical_guide_hidden")==="1");
+  if (next==="surface") closeDrawer();
   els.toolBuildings.classList.toggle("active", next === "buildings");
   els.toolArea.classList.toggle("active", next === "area");
   els.mapCanvas.classList.toggle("mode-area", next === "area");
@@ -836,6 +918,7 @@ function setMapMode(next) {
   drawMap();
 }
 els.toolBuildings.addEventListener("click", () => setMapMode("buildings"));
+document.querySelector("#tool-surface").onclick=()=>setMapMode("surface");
 els.toolArea.addEventListener("click", () => setMapMode("area"));
 
 els.areaClear.addEventListener("click", () => {
@@ -889,7 +972,7 @@ function getActiveViewRec() {
   if (!rec.views[state.tracerDir]) {
     rec.views[state.tracerDir] = { pose: state.tracerPose, photo: "", lines: [], doors: [] };
   }
-  rec.views[state.tracerDir].pose = state.tracerPose;
+  rec.views[state.tracerDir].pose ??= state.tracerPose;
   return rec.views[state.tracerDir];
 }
 
@@ -911,6 +994,161 @@ function renderDirBar(b) {
   });
 }
 
+const byId = id => document.getElementById(id);
+let corners = null;
+const groundPoints = [];
+const wall = byId("wall"), height = byId("wall-height");
+const checkWall = byId("checked-wall");
+
+function alignmentStatus() {
+  const b = getBuilding(state.selectedId);
+  const v = state.annotations.buildings?.[b?.id]?.views?.[state.tracerDir];
+  const result = v && projectView(b,v);
+  byId("alignment").textContent = corners ?
+    "Clic " + (corners.length+1) + "/4 · " + ["base sinistra","base destra","alto destra","alto sinistra"][corners.length] :
+    result ? result.features.length+" elementi 3D · "+result.rejected+" esclusi" : "Solo 2D · altezza stimata";
+  checkWall.disabled = !result?.features.length || !!corners || !!result.rejected;
+  checkWall.checked = v?.registration?.status === "checked";
+  byId("register").textContent = corners ? "Annulla" : "Allinea 4 angoli";
+}
+
+function showSide(b) {
+  const edges = sides(b);
+  const svg = byId("footprint");
+  svg.replaceChildren();
+  if (!edges.length) return;
+  const xs=b.footprint_m.map(p=>p[0]), ys=b.footprint_m.map(p=>p[1]);
+  const x0=Math.min(...xs), y0=Math.max(...ys);
+  const scale=Math.min(82/(Math.max(...xs)-x0),52/(y0-Math.min(...ys)));
+  for (const edge of edges) {
+    const line=document.createElementNS(svg.namespaceURI,"line");
+    const active = Number(wall.value) === edge.index;
+    const x=7+(edge.x-x0)*scale, y=6+(y0-edge.y)*scale;
+    for (const [k,v] of Object.entries({x1:x,y1:y,x2:x+edge.dx*edge.width*scale,y2:y-edge.dy*edge.width*scale,
+      stroke:active?"#ffbb57":"#9dabbc","stroke-width":active?5:3})) line.setAttribute(k,v);
+    line.style.cursor="pointer";
+    line.onclick=()=>{wall.value=edge.index; wall.onchange();};
+    svg.append(line);
+  }
+}
+
+function resetAlignment(b,pose) {
+  corners = null;
+  const v=state.annotations.buildings[b.id]?.views?.[pose.dir];
+  const reg=v?.registration;
+  const options=sides(b);
+  wall.replaceChildren(...options.map(s=>new Option("Lato "+(s.index+1)+" · "+s.width.toFixed(1)+" m",s.index)));
+  wall.value=reg?.side ?? suggestedSide(b,pose.heading_deg)?.index;
+  byId("floor").value=reg?.floor??0;
+  byId("inset").value=reg?.inset??0;
+  height.value=reg?.height ?? b.height_m ?? "";
+  byId("register").disabled=!options.length;
+  showSide(b);
+  alignmentStatus();
+}
+
+function updateRegistration() {
+  const v=getActiveViewRec();
+  if (v.registration) {
+    Object.assign(v.registration,{side:Number(wall.value),height:Number(height.value),floor:Number(byId("floor").value),inset:Number(byId("inset").value),status:"draft"});
+    persistLocal();
+  }
+  showSide(getBuilding(state.selectedId));
+  alignmentStatus();
+}
+wall.onchange=height.onchange=byId("floor").onchange=byId("inset").onchange=updateRegistration;
+checkWall.onchange=()=>{
+  const reg=getActiveViewRec().registration;
+  if (reg) reg.status=checkWall.checked?"checked":"draft";
+  persistLocal();
+};
+byId("register").onclick=()=>{
+  if (!state.tracerImg) return toast("Carica prima una foto");
+  if (!height.checkValidity() || !Number(height.value)) return toast("Controlla l’altezza");
+  corners=corners?null:[];
+  state.lineStart=state.doorStart=null;
+  alignmentStatus();
+  drawTracer();
+};
+function markCorner(point) {
+  corners.push(point);
+  if (corners.length===4) {
+    if (rectify(corners)) {
+      getActiveViewRec().registration={corners,side:Number(wall.value),height:Number(height.value),floor:Number(byId("floor").value),inset:Number(byId("inset").value),status:"draft"};
+      persistLocal();
+    } else toast("Angoli non validi. Riparti dalla base sinistra.");
+    corners=null;
+  }
+  alignmentStatus();
+  drawTracer();
+}
+function changedTrace(v) {
+  if (v.registration) v.registration.status="draft";
+  persistLocal();
+  alignmentStatus();
+}
+
+function drawSurfaces(ctx,rw,rh) {
+  for (const patch of [...(state.annotations.surfaces || []),{points:groundPoints,kind:byId("material").value}]) {
+    const color=surfaceColors[patch.kind];
+    if (!color || !patch.points.length) continue;
+    ctx.beginPath();
+    for (const p of patch.points) ctx.lineTo(...llToPx(...p,rw,rh));
+    ctx.closePath();
+    ctx.fillStyle=color+"99";
+    ctx.fill();
+    ctx.lineWidth=2;
+    ctx.strokeStyle=patch.status==="checked"?"#4be4bd":"#ffc06c";
+    ctx.stroke();
+  }
+  ctx.fillStyle="#fff";
+  for (const p of groundPoints) {
+    const [x,y]=llToPx(...p,rw,rh);
+    ctx.fillRect(x-3,y-3,6,6);
+  }
+  byId("point-count").textContent=groundPoints.length+" vertici · "+(state.annotations.surfaces?.length||0)+" superfici";
+}
+byId("undo-point").onclick=()=>{groundPoints.pop(); drawMap();};
+byId("material").onchange=drawMap;
+byId("finish-ground").onclick=()=>{
+  if (groundPoints.length<3) return toast("Indica almeno tre vertici");
+  const ring=groundPoints.map(p=>toWorld(p,state.mapData.origin));
+  const cross=([x,y],[a,b],[c,d])=>(a-x)*(d-y)-(b-y)*(c-x);
+  const next=i=>ring[(i+1)%ring.length];
+  let area=0;
+  for (const [i,a] of ring.entries()) {
+    const b=next(i);
+    area+=cross([0,0],a,b);
+    for (let j=i+1;j<ring.length;j++) {
+      const c=ring[j],d=next(j);
+      if (cross(a,b,c)*cross(a,b,d)<0 && cross(c,d,a)*cross(c,d,b)<0) return toast("Il contorno si incrocia");
+    }
+  }
+  if (Math.abs(area)<.5 || Math.abs(area)>80000) return toast("Area non valida. Disegna zone da 0,25 a 40.000 m²");
+  (state.annotations.surfaces??=[]).push({kind:byId("material").value,points:groundPoints.splice(0),
+    status:byId("checked-ground").checked?"checked":"draft",source:"manual"});
+  byId("checked-ground").checked=false;
+  persistLocal(); drawMap();
+};
+byId("delete-ground").onclick=()=>{
+  if (state.annotations.surfaces?.length && confirm("Rimuovere l’ultima superficie?")) {
+    state.annotations.surfaces.pop(); persistLocal(); drawMap();
+  }
+};
+for (const button of document.querySelectorAll(".open-model")) button.onclick=()=>{
+  const target=new URL(location.port==="5174"?"/unical-walk/index.html":"./index.html",location.href);
+  const id=state.tracerOpen?state.selectedId:"ground";
+  const v=state.annotations.buildings?.[id]?.views?.[state.tracerDir];
+  if (id!=="ground" && !projectView(getBuilding(id),v||{})?.features.length)
+    return toast("Allinea il muro e traccia almeno un elemento valido");
+  if (id==="ground" && !state.annotations.surfaces?.length) return toast("Chiudi prima il poligono");
+  target.searchParams.set("preview",id);
+  if (id!=="ground") target.searchParams.set("dir",state.tracerDir);
+  try { localStorage.setItem("unical_preview",JSON.stringify(state.annotations)); }
+  catch { return toast("Spazio browser insufficiente"); }
+  window.open(target,"_blank","noopener");
+};
+
 function openTracer(b, pose) {
   state.tracerOpen = true;
   state.tracerDir = pose.dir;
@@ -922,6 +1160,7 @@ function openTracer(b, pose) {
   state.lineStart = null;
   state.doorStart = null;
 
+  resetAlignment(b,pose);
   els.tracerTitle.textContent = `${b.name}`;
   els.tracerPose.textContent = `${pose.dir} · H ${pose.heading_deg}° · T ${pose.tilt_deg}° · ${pose.dist_m}m`;
   els.tracerEarth.href = pose.earth_url;
@@ -931,11 +1170,12 @@ function openTracer(b, pose) {
   renderDirBar(b);
 
   const rel = viewPhotoRel(b.id, pose.dir);
-  if (state.localMode && rel) {
-    loadTracerImg(`${state.apiBase}/api/photo/${encodeURIComponent(rel)}`);
-  } else {
-    drawTracer();
-  }
+  removeButton.classList.toggle("hidden", !rel);
+  const source = state.annotations.buildings[b.id]?.views?.[pose.dir]?.source;
+  document.querySelector("#source-name").textContent = !rel ? "Nessuna foto" :
+    source?.startsWith("mapillary") ? "Mapillary · strada" : source === "tab" ? "Scheda acquisita" : "Immagine importata";
+  drawTracer();
+  if (rel) loadTracerImg(b.id, pose.dir, rel);
 }
 
 function closeTracer() {
@@ -951,56 +1191,65 @@ function closeTracer() {
 }
 els.tracerBack.addEventListener("click", closeTracer);
 
-function loadTracerImg(src) {
-  const img = new Image();
-  img.onload = () => {
+function current(id, dir) {
+  return state.tracerOpen && state.selectedId === id && state.tracerDir === dir;
+}
+
+async function loadTracerImg(id, dir, rel) {
+  try {
+    const img = new Image();
+    img.src = rel.startsWith("local:") ? await asUrl(await localImage(rel)) :
+      `${state.apiBase}/api/photo/${encodeURIComponent(rel)}`;
+    await img.decode();
+    if (!current(id,dir) || viewPhotoRel(id,dir) !== rel) return;
     state.tracerImg = img;
     els.tracerEmpty.classList.add("hidden");
     drawTracer();
-  };
-  img.onerror = () => toast("Immagine non disponibile");
-  img.src = src;
+  } catch { if (current(id,dir)) toast("Immagine non disponibile"); }
 }
 
-async function ingestTracerImage(file) {
-  if (!file || !file.type.startsWith("image/") || !state.tracerOpen) return;
-  const reader = new FileReader();
-  reader.onload = async () => {
-    const dataUrl = String(reader.result);
-    let pathKey = `local:${state.selectedId}_${state.tracerDir}`;
-    if (state.localMode && state.selectedId) {
+let acquiring = false;
+async function ingestTracerImage(file, source = "file") {
+  if (acquiring || !state.tracerOpen) return;
+  acquiring = true;
+  const {selectedId:id, tracerDir:dir, tracerPose:pose} = state;
+  const b = getBuilding(id);
+  try {
+    if (source === "tab") {
+      const delay=byId("delay").checked ? 15000 : 0;
+      byId("capture-tab").textContent=delay?"Attesa 15 s…":"Acquisizione…";
+      file=await captureTab(delay);
+    }
+    if (!file?.type.startsWith("image/")) throw Error("Scegli un’immagine");
+    const url = await asUrl(file);
+    const previous = viewState(id,dir);
+    if (!current(id,dir) || !await review(url, b.name + " · " + dir, previous.hasPhoto || previous.linesN)) return;
+    if (!current(id,dir)) return;
+    let path = `local:${id}_${dir}`;
+    if (state.localMode) {
       const r = await fetch(`${state.apiBase}/api/upload-building-view`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          building_id: state.selectedId,
-          dir: state.tracerDir,
-          ...state.tracerPose,
-          data_url: dataUrl,
-        }),
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({building_id:id, dir, ...pose, data_url:url})
       });
-      if (r.ok) {
-        const res = await r.json();
-        pathKey = res.path;
-        if (!state.localViews[state.selectedId]) state.localViews[state.selectedId] = {};
-        state.localViews[state.selectedId][state.tracerDir] = res.path;
-        toast(`Salvata ${res.name}`);
-      }
-    }
-    const vrec = getActiveViewRec();
-    if (vrec) {
-      vrec.photo = pathKey;
-      vrec.source = "google_earth_paste";
-    }
+      if (!r.ok) throw Error("Caricamento non riuscito");
+      path = (await r.json()).path;
+      (state.localViews[id] ??= {})[dir] = path;
+    } else await localImage(path, "put", file);
+    ensureBuildingRecord(id).views[dir] = {photo:path, source, pose, lines:[], doors:[]};
     persistLocal();
-    const b = getBuilding(state.selectedId);
-    if (b) renderDirBar(b);
-    loadTracerImg(dataUrl);
-  };
-  reader.readAsDataURL(file);
+    if (current(id,dir)) openTracer(b, {...pose,dir,earth_url:els.tracerEarth.href});
+    if (state.localMode && !await saveToRepo(true)) return;
+    toast(state.localMode ? "Foto salvata in locale" : "Foto salvata solo in questo browser");
+  } catch (err) {
+    toast(err.name === "NotAllowedError" ? "Acquisizione annullata o non consentita" : err.message);
+  } finally { acquiring = false; byId("capture-tab").textContent="Acquisisci scheda"; }
 }
 
-els.tracerFile.addEventListener("change", (e) => ingestTracerImage(e.target.files?.[0]));
+document.querySelector("#capture-tab").onclick = () => ingestTracerImage(null,"tab");
+els.tracerFile.onchange = e => {
+  ingestTracerImage(e.target.files?.[0]);
+  e.target.value = "";
+};
 els.tracerStage.addEventListener("dragover", (e) => e.preventDefault());
 els.tracerStage.addEventListener("drop", (e) => {
   e.preventDefault();
@@ -1012,11 +1261,29 @@ window.addEventListener("paste", (e) => {
   if (item) ingestTracerImage(item.getAsFile());
 });
 
+const help = {
+  line: "Linea · Due clic agli estremi di uno spigolo verticale, del tetto o della base. Maiusc aggancia a 45°. Esc annulla.",
+  stair: "Scala di profilo · Primo e ultimo gradino in salita, sul piano allineato. Se non conosci il numero, lascialo vuoto.",
+  volume: "Volume · Due clic lungo il bordo superiore. Il profilo viene estruso dalla base fino al bordo con la profondità indicata.",
+  ramp: "Rampa di profilo · Due clic dal basso verso l’alto sul piano allineato. La pendenza è stimata.",
+  door: "Porta · Trascina da un angolo all’angolo opposto dell’apertura, soglia inclusa.",
+  erase: "Gomma · Clicca su un segmento o dentro una porta per eliminarla."
+};
+const toolHelp = document.querySelector("#tool-help");
+toolHelp.textContent = help.line;
 document.querySelectorAll("[data-ttool]").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll("[data-ttool]").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     state.tracerTool = btn.dataset.ttool;
+    corners=null;
+    alignmentStatus();
+    byId("volume-options").classList.toggle("hidden",state.tracerTool!=="volume");
+    byId("door-options").classList.toggle("hidden",state.tracerTool!=="door");
+    byId("step-options").classList.toggle("hidden",!["ramp","stair"].includes(state.tracerTool));
+    byId("count-wrap").classList.toggle("hidden",state.tracerTool==="ramp");
+    toolHelp.textContent = help[state.tracerTool];
+    drawTracer();
     state.lineStart = null;
     state.doorStart = null;
     drawTracer();
@@ -1071,10 +1338,22 @@ function drawTracer() {
   const vrec = state.annotations.buildings?.[state.selectedId]?.views?.[state.tracerDir];
   const toPx = ([nx, ny]) => [box.x + nx * box.w, box.y + ny * box.h];
 
+  const outline=corners || vrec?.registration?.corners || [];
+  ctx.strokeStyle="#ffba59";
+  ctx.lineWidth=2;
+  ctx.beginPath();
+  outline.forEach(p=>ctx.lineTo(...toPx(p)));
+  if (outline.length===4) ctx.closePath();
+  ctx.stroke();
+  outline.forEach((p,i)=>{
+    const [x,y]=toPx(p);
+    ctx.fillStyle="#ffba59"; ctx.fillRect(x-8,y-8,16,16);
+    ctx.fillStyle="#111"; ctx.font="bold 12px sans-serif"; ctx.fillText(i+1,x-4,y+4);
+  });
   for (const ln of vrec?.lines || []) {
     const [x0, y0] = toPx(ln.p0);
     const [x1, y1] = toPx(ln.p1);
-    ctx.strokeStyle = ln.kind === "stair" ? "#e6a93c" : "#eef2f6";
+    ctx.strokeStyle = ln.kind==="volume" ? "#ff85ba" : ln.kind==="ramp" ? "#69c5ff" : ln.kind === "stair" ? "#e6a93c" : "#eef2f6";
     ctx.lineWidth = ln.kind === "stair" ? 3 : 2.2;
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     for (const [px, py] of [[x0, y0], [x1, y1]]) {
@@ -1121,9 +1400,11 @@ function pointSegDist(px, py, x0, y0, x1, y1) {
 
 els.tracerCanvas.addEventListener("pointerdown", (e) => {
   if (!state.tracerImg) return;
+  if (e.type === "pointerdown") els.tracerCanvas.setPointerCapture(e.pointerId);
   const rawPt = normFromEvent(e);
   if (!rawPt) return;
 
+  if (corners) return markCorner(rawPt);
   if (state.tracerTool === "erase") {
     const vrec = getActiveViewRec();
     if (!vrec) return;
@@ -1131,7 +1412,7 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
     const li = vrec.lines.findIndex((ln) => pointSegDist(px, py, ln.p0[0], ln.p0[1], ln.p1[0], ln.p1[1]) < 0.02);
     if (li >= 0) {
       vrec.lines.splice(li, 1);
-      persistLocal();
+      changedTrace(vrec);
       const b = getBuilding(state.selectedId);
       if (b) renderDirBar(b);
       drawTracer();
@@ -1140,7 +1421,7 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
     const di = vrec.doors.findIndex((d) => px >= Math.min(d.x0, d.x1) && px <= Math.max(d.x0, d.x1) && py >= Math.min(d.y0, d.y1) && py <= Math.max(d.y0, d.y1));
     if (di >= 0) {
       vrec.doors.splice(di, 1);
-      persistLocal();
+      changedTrace(vrec);
       const b = getBuilding(state.selectedId);
       if (b) renderDirBar(b);
       drawTracer();
@@ -1161,12 +1442,14 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
     const endPt = snapAngle(state.lineStart, rawPt, e.shiftKey);
     const vrec = getActiveViewRec();
     vrec.lines.push({
-      kind: state.tracerTool === "stair" ? "stair" : "edge",
+      kind: state.tracerTool === "line" ? "edge" : state.tracerTool,
+      ...(state.tracerTool==="volume"?{depth:Number(byId("depth").value)}:state.tracerTool==="line"?{}:{finish:byId("finish").value, width:Number(byId("run-width").value)||null,
+        steps:state.tracerTool==="stair"?Number(byId("steps").value)||null:null}),
       p0: [Number(state.lineStart[0].toFixed(4)), Number(state.lineStart[1].toFixed(4))],
       p1: [Number(endPt[0].toFixed(4)), Number(endPt[1].toFixed(4))],
     });
     state.lineStart = null;
-    persistLocal();
+    changedTrace(vrec);
     const b = getBuilding(state.selectedId);
     if (b) renderDirBar(b);
   }
@@ -1188,12 +1471,13 @@ els.tracerCanvas.addEventListener("pointerup", () => {
   if (Math.hypot(x1 - x0, y1 - y0) > 0.01) {
     const vrec = getActiveViewRec();
     vrec.doors.push({
+      room:byId("room").value.trim(), type:byId("door-type").value, panic:byId("panic").value, access:byId("access").value,
       x0: Number(Math.min(x0, x1).toFixed(4)),
       y0: Number(Math.min(y0, y1).toFixed(4)),
       x1: Number(Math.max(x0, x1).toFixed(4)),
       y1: Number(Math.max(y0, y1).toFixed(4)),
     });
-    persistLocal();
+    changedTrace(vrec);
     const b = getBuilding(state.selectedId);
     if (b) renderDirBar(b);
   }
@@ -1206,8 +1490,11 @@ els.inputImport.addEventListener("change", async (e) => {
   const f = e.target.files?.[0];
   if (!f) return;
   try {
-    state.annotations = JSON.parse(await f.text());
-    if (!state.annotations.buildings) state.annotations.buildings = {};
+    const imported=JSON.parse(await f.text());
+    if (!imported?.buildings || typeof imported.buildings!=="object" || Array.isArray(imported.buildings)) throw Error();
+    if (!confirm("Importare edifici e superfici? I dati degli edifici omonimi verranno sostituiti.")) return;
+    state.annotations.buildings={...state.annotations.buildings,...imported.buildings};
+    if (Array.isArray(imported.surfaces)) state.annotations.surfaces=imported.surfaces;
     persistLocal();
     drawMap();
     if (state.selectedId) {
@@ -1226,11 +1513,13 @@ window.addEventListener("resize", () => {
 });
 
 window.addEventListener("keydown", (e) => {
+  if (document.querySelector("#preview").open) return;
   if (e.key === "Escape") {
     if (!els.contribModal.classList.contains("hidden")) {
       els.contribModal.classList.add("hidden");
     } else if (state.tracerOpen) {
-      if (state.lineStart) {
+      if (corners) { corners=null; alignmentStatus(); drawTracer(); }
+      else if (state.lineStart) {
         state.lineStart = null;
         drawTracer();
       } else {

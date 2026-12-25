@@ -25,7 +25,19 @@ try {
   const page = await browser.newPage({ viewport: {width: 800, height: 540} });
   page.on("pageerror", e => console.error(e));
   await page.goto(server.resolvedUrls.local[0]);
-  await page.waitForSelector("#loading.hidden", {state:"attached", timeout:60000});
+  await page.waitForSelector('#loading[data-ready="1"]', {state:"attached", timeout:60000});
+  await page.click("#btn-enter-explore");
+  await page.waitForSelector("#loading.hidden", {state:"attached", timeout:10000});
+  await page.keyboard.press("m");
+  assert.equal(await page.locator("#minimap-wrap.expanded").count(),1);
+  await page.keyboard.press("m");
+  await page.keyboard.press("h");
+  assert.equal(await page.isVisible("#hud-body"),false);
+  await page.keyboard.press("h");
+  await page.keyboard.press("u");
+  assert.equal(await page.isVisible("#minimap-wrap"),false);
+  await page.click("#restore-hud");
+  assert.equal(await page.isVisible("#hud-body"),true);
   const results = await page.evaluate(() => {
     const {ominoState: actor, updateOmino, groundHeightAt, deckAt, setDeckLevel, data} = window.walkTest;
     const manifest = data();
