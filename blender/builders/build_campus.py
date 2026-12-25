@@ -292,7 +292,8 @@ def main() -> int:
     zone_objects["terrain"] = [build_terrain_mesh(terrain, mats, cols["terrain"])]
     zone_objects["roads"] = build_roads_and_areas(roads, areas, terrain, mats, cols["roads"])
     zone_objects["bridge"] = build_ponte_bucci(bridge, mats, cols["bridge"])
-    zone_objects["cubi"] = build_cubi_batch(cubi_list, mats, cols["cubi"])
+    cubi_objs, cubi_floor_objs, enterable_meta = build_cubi_batch(cubi_list, mats, cols["cubi"], bridge_data=bridge)
+    zone_objects["cubi"] = cubi_objs + cubi_floor_objs
     zone_objects["landmarks"] = build_landmarks_batch(landmark_list, mats, cols["landmarks"])
     zone_objects["context"] = build_context_batch(context_list, mats, cols["context"])
     zone_objects["vegetation"] = build_trees_batch(trees, mats, cols["vegetation"])
@@ -428,9 +429,26 @@ def main() -> int:
         dlen = math.hypot(dx, dy) or 1.0
         car_heading_b = (dx / dlen, dy / dlen)
 
-    # Export compact building AABB colliders (Unity/Web Y-up XZ boxes) so Omino & Car don't ghost through Cubi!
+    # Add "Dentro Cubo" preset right outside an enterable Cubo's open doorway!
+    if enterable_meta:
+        em0 = enterable_meta[len(enterable_meta) // 2]
+        ep = em0["entry"]
+        ip = em0["inside"]
+        cam_specs["inside_cubo"] = (
+            f"Dentro {em0['name']}",
+            (ep[0], ep[1], ep[2] + 1.75),
+            (ip[0], ip[1], ip[2] + 1.75),
+            24.0,
+            "walk",
+        )
+
+    # Export compact building colliders (AABB for solid buildings, wall segments for enterable Cubi!)
+    enterable_ids = {m["id"] for m in enterable_meta}
     colliders = []
+    wall_colliders = []
     for b in buildings:
+        if b["id"] in enterable_ids:
+            continue
         fp = b.get("footprint", [])
         if len(fp) < 3:
             continue
@@ -444,6 +462,14 @@ def main() -> int:
             round(float(b["base_z"]) - 2.0, 1),
             round(float(b["top_z"]), 1),
         ])
+    for em in enterable_meta:
+        for wx0, wy0, wx1, wy1 in em["wall_segments"]:
+            wall_colliders.append([
+                round(wx0, 2), round(-wy0, 2),
+                round(wx1, 2), round(-wy1, 2),
+                round(em["lobby_z"] - 0.5, 2),
+                round(em["lobby_z"] + 3.8, 2),
+            ])
 
     manifest = {
         "name": cfg["name"],
@@ -454,6 +480,8 @@ def main() -> int:
         "bridge_length_m": bridge["length_m"],
         "sun": cfg["sun"],
         "colliders": colliders,
+        "wall_colliders": wall_colliders,
+        "enterable_cubi_count": len(enterable_meta),
         "spawns": {
             "omino": {
                 "pos": blender_to_gltf((p_south["x"], p_south["y"], p_south["deck_z"] + 0.15)),

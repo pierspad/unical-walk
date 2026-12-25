@@ -1,9 +1,12 @@
-"""Procedural UniCal 'Cubo' generator matched to real reference photos:
-- Solid matte terracotta-red masonry walls (no dark curtain fins)
+"""Procedural UniCal 'Cubo' generator matched to real reference & Mapillary photos:
+- Solid matte terracotta-red masonry walls
 - Recessed WHITE-framed multi-pane modular window bays (5-6 vertical casements)
 - Crisp thin light-concrete parapet coping along the roofline
 - Flat waterproof roof membrane + dark blue-grey solar PV arrays + HVAC units
-- Grounded concrete plinth anchored deep into slopes
+- ENTERABLE hollow ground/bridge-level lobbies for bridge-flanking Cubi:
+  open 3.4 m doorway facing Ponte Pietro Bucci, walkable tiled lobby floor,
+  threshold apron connecting seamlessly to the bridge, central column, and
+  doorway-aware split wall collider metadata!
 """
 from __future__ import annotations
 
@@ -63,20 +66,59 @@ def _add_facade_pier(bm: bmesh.types.BMesh, p: Vector, n_out: Vector, t_dir: Vec
             f.material_index = mat_idx
 
 
-def build_cubi_batch(buildings: list[dict], mats: dict, collection: bpy.types.Collection) -> list[bpy.types.Object]:
+def _add_wall_segment(bm: bmesh.types.BMesh, p0: Vector, p1: Vector, z0: float, z1: float, thick: float, mat_idx: int) -> None:
+    edge = p1 - p0
+    elen = edge.length
+    if elen < 0.05 or z1 <= z0:
+        return
+    mid = (p0 + p1) * 0.5
+    t_dir = edge.normalized()
+    n_out = Vector((t_dir.y, -t_dir.x, 0.0)).normalized()
+    c = Vector((mid.x, mid.y, (z0 + z1) * 0.5))
+    rot = Matrix((
+        (t_dir.x, n_out.x, 0.0, c.x),
+        (t_dir.y, n_out.y, 0.0, c.y),
+        (0.0, 0.0, 1.0, c.z),
+        (0.0, 0.0, 0.0, 1.0),
+    ))
+    res = bmesh.ops.create_cube(bm, size=1.0, matrix=rot @ Matrix.Diagonal((elen, thick, z1 - z0, 1.0)))
+    verts = set(res["verts"])
+    for f in bm.faces:
+        if all(v in verts for v in f.verts):
+            f.material_index = mat_idx
+
+
+def build_cubi_batch(
+    buildings: list[dict],
+    mats: dict,
+    collection: bpy.types.Collection,
+    bridge_data: dict | None = None,
+) -> tuple[list[bpy.types.Object], list[bpy.types.Object], list[dict]]:
     if not buildings:
-        return []
+        return [], [], []
 
     mat_list = [
         mats["cubo_terracotta"],  # 0 matte brick-red terracotta wall
         mats["cubo_window"],      # 1 crisp white-framed multi-pane window bay
-        mats["concrete"],         # 2 parapet coping & concrete trim
+        mats["concrete"],         # 2 parapet coping & interior ceiling/column
         mats["roof_membrane"],    # 3 flat waterproof roof membrane
         mats["solar_panel"],      # 4 dark PV solar arrays on Cubi roofs
         mats["concrete_dark"],    # 5 HVAC penthouse & deep foundation
+        mats["steel_dark"],       # 6 doorway portal frame
     ]
 
+    profile = bridge_data["profile"] if bridge_data else []
+
+    def nearest_deck_info(cx: float, cy: float) -> tuple[float, Vector] | None:
+        if not profile:
+            return None
+        best = min(profile, key=lambda p: (p["x"] - cx) ** 2 + (p["y"] - cy) ** 2)
+        return float(best["deck_z"]), Vector((best["x"], best["y"], 0.0))
+
     bm = bmesh.new()
+    bm_floor = bmesh.new()
+    enterable_meta: list[dict] = []
+
     for idx, b in enumerate(buildings):
         fp = [(float(x), float(y)) for x, y in b["footprint"]]
         if len(fp) < 3:
@@ -88,21 +130,136 @@ def build_cubi_batch(buildings: list[dict], mats: dict, collection: bpy.types.Co
         levels = max(3, int(round(total_h / 3.8)))
         floor_h = total_h / levels
 
+        cx = sum(p[0] for p in fp) / len(fp)
+        cy = sum(p[1] for p in fp) / len(fp)
+        deck_info = nearest_deck_info(cx, cy)
+        is_enterable = (
+            deck_info is not None
+            and float(b.get("dist_to_bridge", 999)) <= 12.5
+            and float(b.get("area_m2", 0)) >= 220.0
+            and top_z > deck_info[0] + 5.5
+        )
+
         win_fp = _inset_polygon(fp, 0.24)
         roof_inner_fp = _inset_polygon(fp, 0.55)
         coping_fp = _inset_polygon(fp, -0.14)
 
-        _create_prism(bm, fp, base_z, base_z + 2.4, 5, cap_top=True)
-        _create_prism(bm, win_fp, base_z + 2.4, top_z - 0.5, 1, cap_top=True)
+        if is_enterable and deck_info is not None:
+            deck_z, bridge_pt = deck_info
+            lobby_z0 = deck_z
+            lobby_z1 = min(top_z - 1.5, deck_z + 3.8)
+            upper_z0 = lobby_z1
 
-        for lvl in range(levels):
-            fz0 = base_z + lvl * floor_h
-            band_top = fz0 + min(1.38, floor_h * 0.36)
-            _create_prism(bm, fp, max(base_z + 2.4, fz0 - 0.25), band_top, 0, cap_top=True, cap_bot=True)
+            # Foundation BELOW lobby floor only so lobby interior stays hollow
+            _create_prism(bm, fp, base_z, lobby_z0 - 0.12, 5, cap_top=True)
+
+            # Walkable lobby floor slab (exported separately for crisp raycasting)
+            floor_fp = _inset_polygon(fp, 0.16)
+            _create_prism(bm_floor, floor_fp, lobby_z0 - 0.14, lobby_z0 + 0.05, 0, cap_top=True)
+
+            # Ceiling slab above lobby
+            _create_prism(bm, floor_fp, lobby_z1 - 0.16, lobby_z1 + 0.08, 2, cap_top=True, cap_bot=True)
+
+            # Pick the facade edge closest to Ponte Pietro Bucci for the open doorway
+            n = len(fp)
+            best_edge_idx = 0
+            best_edge_dist = 1e9
+            for i in range(n):
+                e0 = Vector((fp[i][0], fp[i][1], 0.0))
+                e1 = Vector((fp[(i + 1) % n][0], fp[(i + 1) % n][1], 0.0))
+                d_e = (((e0 + e1) * 0.5) - bridge_pt).length
+                if d_e < best_edge_dist and (e1 - e0).length >= 5.0:
+                    best_edge_dist = d_e
+                    best_edge_idx = i
+
+            wall_segs_meta = []
+            door_entry_pt = None
+            door_inside_pt = None
+            for i in range(n):
+                e0 = Vector((fp[i][0], fp[i][1], 0.0))
+                e1 = Vector((fp[(i + 1) % n][0], fp[(i + 1) % n][1], 0.0))
+                elen = (e1 - e0).length
+                if elen < 0.2:
+                    continue
+                if i == best_edge_idx:
+                    t_dir = (e1 - e0).normalized()
+                    door_w = min(3.6, elen * 0.42)
+                    d0 = e0.lerp(e1, 0.5) - t_dir * (door_w * 0.5)
+                    d1 = e0.lerp(e1, 0.5) + t_dir * (door_w * 0.5)
+                    _add_wall_segment(bm, e0, d0, lobby_z0, lobby_z1, 0.42, 0)
+                    _add_wall_segment(bm, d1, e1, lobby_z0, lobby_z1, 0.42, 0)
+                    _add_wall_segment(bm, d0, d1, lobby_z0 + 3.0, lobby_z1, 0.44, 0)
+                    _add_wall_segment(bm, d0, d1, lobby_z0 + 2.92, lobby_z0 + 3.06, 0.52, 6)
+                    _add_facade_pier(bm, d0, Vector((t_dir.y, -t_dir.x, 0.0)), t_dir, lobby_z0, lobby_z0 + 3.0, 0.48, 0.22, 6)
+                    _add_facade_pier(bm, d1, Vector((t_dir.y, -t_dir.x, 0.0)), t_dir, lobby_z0, lobby_z0 + 3.0, 0.48, 0.22, 6)
+
+                    mid_door = (d0 + d1) * 0.5
+                    to_center = Vector((cx, cy, 0.0)) - mid_door
+                    to_center = to_center.normalized() if to_center.length > 0.1 else Vector((0, 1, 0))
+                    door_entry_pt = mid_door - to_center * 3.2
+                    door_inside_pt = mid_door + to_center * 4.5
+
+                    # Seamless walkable threshold ramp from bridge edge into Cubo doorway
+                    apron_c = mid_door - to_center * 1.4
+                    rot_a = Matrix((
+                        (t_dir.x, to_center.x, 0.0, apron_c.x),
+                        (t_dir.y, to_center.y, 0.0, apron_c.y),
+                        (0.0, 0.0, 1.0, lobby_z0 - 0.02),
+                        (0.0, 0.0, 0.0, 1.0),
+                    ))
+                    res_a = bmesh.ops.create_cube(bm_floor, size=1.0, matrix=rot_a @ Matrix.Diagonal((door_w + 0.8, 3.4, 0.14, 1.0)))
+                    verts_a = set(res_a["verts"])
+                    for f in bm_floor.faces:
+                        if all(v in verts_a for v in f.verts):
+                            f.material_index = 0
+
+                    for ws, we in ((e0, d0), (d1, e1)):
+                        if (we - ws).length > 0.35:
+                            wall_segs_meta.append([round(ws.x, 2), round(ws.y, 2), round(we.x, 2), round(we.y, 2)])
+                else:
+                    _add_wall_segment(bm, e0, e1, lobby_z0, lobby_z1, 0.42, 0)
+                    wall_segs_meta.append([round(e0.x, 2), round(e0.y, 2), round(e1.x, 2), round(e1.y, 2)])
+
+            # Interior structural concrete column
+            col_res = bmesh.ops.create_cube(
+                bm,
+                size=1.0,
+                matrix=Matrix.Translation((cx, cy, (lobby_z0 + lobby_z1) * 0.5)) @ Matrix.Diagonal((0.75, 0.75, lobby_z1 - lobby_z0, 1.0)),
+            )
+            col_verts = set(col_res["verts"])
+            for f in bm.faces:
+                if all(v in col_verts for v in f.verts):
+                    f.material_index = 2
+
+            _create_prism(bm, win_fp, upper_z0, top_z - 0.5, 1, cap_top=True)
+            for lvl in range(levels):
+                fz0 = upper_z0 + lvl * 3.8
+                if fz0 >= top_z - 1.2:
+                    break
+                _create_prism(bm, fp, fz0 - 0.2, min(top_z - 0.4, fz0 + 1.32), 0, cap_top=True, cap_bot=True)
+
+            if door_entry_pt is not None and door_inside_pt is not None:
+                enterable_meta.append({
+                    "id": b["id"],
+                    "name": b.get("name") or b["id"],
+                    "lobby_z": round(lobby_z0, 2),
+                    "top_z": round(top_z, 2),
+                    "entry": [round(door_entry_pt.x, 2), round(door_entry_pt.y, 2), round(lobby_z0, 2)],
+                    "inside": [round(door_inside_pt.x, 2), round(door_inside_pt.y, 2), round(lobby_z0, 2)],
+                    "wall_segments": wall_segs_meta,
+                })
+        else:
+            _create_prism(bm, fp, base_z, base_z + 2.4, 5, cap_top=True)
+            _create_prism(bm, win_fp, base_z + 2.4, top_z - 0.5, 1, cap_top=True)
+            for lvl in range(levels):
+                fz0 = base_z + lvl * floor_h
+                band_top = fz0 + min(1.38, floor_h * 0.36)
+                _create_prism(bm, fp, max(base_z + 2.4, fz0 - 0.25), band_top, 0, cap_top=True, cap_bot=True)
 
         _create_prism(bm, fp, top_z - 1.25, top_z + 0.55, 0, cap_top=True)
 
         n = len(fp)
+        pier_z0 = (deck_info[0] + 3.8) if (is_enterable and deck_info is not None) else (base_z + 2.4)
         for i in range(n):
             p0 = Vector((fp[i][0], fp[i][1], 0.0))
             p1 = Vector((fp[(i + 1) % n][0], fp[(i + 1) % n][1], 0.0))
@@ -112,14 +269,13 @@ def build_cubi_batch(buildings: list[dict], mats: dict, collection: bpy.types.Co
                 continue
             t_dir = edge.normalized()
             n_out = Vector((t_dir.y, -t_dir.x, 0.0)).normalized()
-
-            _add_facade_pier(bm, p0, n_out, t_dir, base_z + 2.4, top_z + 0.55, depth=0.34, thick=1.85, mat_idx=0)
+            _add_facade_pier(bm, p0, n_out, t_dir, pier_z0, top_z + 0.55, depth=0.34, thick=1.85, mat_idx=0)
             num_bays = max(1, int(elen // 6.5))
             if num_bays >= 2:
                 for k in range(1, num_bays):
                     u = k / num_bays
                     pier_pt = p0.lerp(p1, u)
-                    _add_facade_pier(bm, pier_pt, n_out, t_dir, base_z + 2.4, top_z + 0.55, depth=0.30, thick=1.15, mat_idx=0)
+                    _add_facade_pier(bm, pier_pt, n_out, t_dir, pier_z0, top_z + 0.55, depth=0.30, thick=1.15, mat_idx=0)
 
         _create_prism(bm, coping_fp, top_z + 0.50, top_z + 0.82, 2, cap_top=True)
         _create_prism(bm, roof_inner_fp, top_z + 0.52, top_z + 0.86, 3, cap_top=True)
@@ -138,10 +294,25 @@ def build_cubi_batch(buildings: list[dict], mats: dict, collection: bpy.types.Co
     mesh = bpy.data.meshes.new("UniCal_Cubi_Mesh")
     bm.to_mesh(mesh)
     bm.free()
-
     obj = bpy.data.objects.new("UniCal_Cubi", mesh)
     for m in mat_list:
         obj.data.materials.append(m)
     apply_box_uv(obj, scale=0.22)
     collection.objects.link(obj)
-    return [obj]
+
+    floor_objs = []
+    if len(bm_floor.faces) > 0:
+        bmesh.ops.recalc_face_normals(bm_floor, faces=bm_floor.faces)
+        fmesh = bpy.data.meshes.new("UniCal_CubiFloors_Mesh")
+        bm_floor.to_mesh(fmesh)
+        bm_floor.free()
+        fobj = bpy.data.objects.new("UniCal_CubiFloors", fmesh)
+        fobj.data.materials.append(mats["paving"])
+        apply_box_uv(fobj, scale=0.28)
+        collection.objects.link(fobj)
+        floor_objs.append(fobj)
+    else:
+        bm_floor.free()
+
+    print(f"[cubo] Built {len(buildings)} Cubi ({len(enterable_meta)} with ENTERABLE open lobbies!)")
+    return [obj], floor_objs, enterable_meta

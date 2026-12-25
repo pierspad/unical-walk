@@ -1,0 +1,17 @@
+{
+  "total_images": 568,
+  "zones": {
+    "bridge_north": 0,
+    "bridge_mid": 290,
+    "bridge_south": 178,
+    "biblioteca_west": 92,
+    "savinio_east": 8,
+    "other": 0
+  },
+  "bbox": {
+    "south": 39.3527,
+    "west": 16.2185,
+    "north": 39.3695,
+    "east": 16.2333
+  }
+}

@@ -8,10 +8,10 @@
     "note": "Local ENU metric origin centered on Ponte Pietro Bucci (+X East, +Y North in Blender Z-up; glTF export maps to +Y up)."
   },
   "bbox": {
-    "south": 39.3540,
+    "south": 39.3527,
     "west": 16.2185,
     "north": 39.3695,
-    "east": 16.2325
+    "east": 16.2333
   },
   "elevation": {
     "provider": "aws_terrarium",

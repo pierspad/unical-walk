@@ -30,11 +30,24 @@ const toggleHudBtn = document.querySelector("#toggle-hud");
 const minimap = document.querySelector("#minimap");
 const mmCtx = minimap.getContext("2d");
 const mmZoomBtn = document.querySelector("#mm-zoom-btn");
-let mmZoomed = false;
+// Interactive pan & zoom state for the live 3D orthographic minimap!
+let mmZoom = 1.0; // 1.0 = full campus, 0.12 = close-up block zoom
+let mmCenter = { x: 0, z: 0, initialized: false };
 mmZoomBtn?.addEventListener("click", (e) => {
   e.stopPropagation();
-  mmZoomed = !mmZoomed;
-  mmZoomBtn.textContent = mmZoomed ? "Intera" : "Zoom";
+  const p = mode === "car" ? carState.pos : ominoState.pos;
+  if (mmZoom > 0.45) {
+    mmZoom = 0.25;
+    mmCenter.x = p.x;
+    mmCenter.z = p.z;
+    mmZoomBtn.textContent = "Intera";
+  } else {
+    mmZoom = 1.0;
+    const b = manifest?.terrain_bounds_gltf || { x_min: -650, x_max: 560, z_min: -820, z_max: 920 };
+    mmCenter.x = (b.x_min + b.x_max) * 0.5;
+    mmCenter.z = (b.z_min + b.z_max) * 0.5;
+    mmZoomBtn.textContent = "Centra";
+  }
 });
 
 toggleHudBtn.addEventListener("click", () => {
@@ -61,12 +74,14 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.45;
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 3600);
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 9000);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 orbit.dampingFactor = 0.08;
-orbit.maxDistance = 2200;
-orbit.minDistance = 4;
+orbit.maxDistance = 4800;
+orbit.minDistance = 1.0;
+orbit.zoomSpeed = 1.45;
+orbit.panSpeed = 1.1;
 
 // Lightweight gradient sky dome (10x faster than full Rayleigh/Mie Sky shader)
 const skyGeo = new THREE.SphereGeometry(2800, 16, 10);
@@ -334,6 +349,28 @@ function resolveBuildingCollision(pos, radius = 0.6) {
       }
     }
   }
+  // Wall-segment colliders for ENTERABLE Cubi (leaves front entrance doorway OPEN!)
+  const walls = manifest?.wall_colliders;
+  if (walls && walls.length) {
+    for (let i = 0; i < walls.length; i++) {
+      const [ax, az, bx, bz, y0, y1] = walls[i];
+      if (pos.y < y0 || pos.y > y1) continue;
+      const abx = bx - ax, abz = bz - az;
+      const ab2 = abx * abx + abz * abz;
+      if (ab2 < 1e-6) continue;
+      const t = THREE.MathUtils.clamp(((pos.x - ax) * abx + (pos.z - az) * abz) / ab2, 0, 1);
+      const px = ax + abx * t;
+      const pz = az + abz * t;
+      const dx = pos.x - px, dz = pos.z - pz;
+      const d2 = dx * dx + dz * dz;
+      const minD = radius + 0.22;
+      if (d2 < minD * minD && d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        pos.x += (dx / d) * (minD - d);
+        pos.z += (dz / d) * (minD - d);
+      }
+    }
+  }
 }
 
 function groundHeightAt(x, z, fromY = 260) {
@@ -459,12 +496,23 @@ miniCam.up.set(0, 0, -1); // North-up
 
 function getMiniBounds() {
   const b = manifest?.terrain_bounds_gltf || { x_min: -650, x_max: 560, z_min: -820, z_max: 920 };
-  if (!mmZoomed) {
-    return b;
+  const fullW = b.x_max - b.x_min;
+  const fullH = b.z_max - b.z_min;
+  if (!mmCenter.initialized) {
+    mmCenter.x = (b.x_min + b.x_max) * 0.5;
+    mmCenter.z = (b.z_min + b.z_max) * 0.5;
+    mmCenter.initialized = true;
   }
-  const p = mode === "car" ? carState.pos : ominoState.pos;
-  const r = 190;
-  return { x_min: p.x - r, x_max: p.x + r, z_min: p.z - r * (minimap.height / minimap.width), z_max: p.z + r * (minimap.height / minimap.width) };
+  const halfW = fullW * 0.5 * mmZoom;
+  const halfH = fullH * 0.5 * mmZoom;
+  mmCenter.x = THREE.MathUtils.clamp(mmCenter.x, b.x_min + halfW * 0.2, b.x_max - halfW * 0.2);
+  mmCenter.z = THREE.MathUtils.clamp(mmCenter.z, b.z_min + halfH * 0.2, b.z_max - halfH * 0.2);
+  return {
+    x_min: mmCenter.x - halfW,
+    x_max: mmCenter.x + halfW,
+    z_min: mmCenter.z - halfH,
+    z_max: mmCenter.z + halfH,
+  };
 }
 
 function worldToMap(x, z) {
@@ -479,20 +527,57 @@ function mapToWorld(mx, my) {
   const z = b.z_min + (my / minimap.height) * (b.z_max - b.z_min);
   return [x, z];
 }
-minimap.addEventListener("click", (e) => {
-  const rect = minimap.getBoundingClientRect();
-  const [wx, wz] = mapToWorld(e.clientX - rect.left, e.clientY - rect.top);
-  const gy = groundHeightAt(wx, wz, 220);
-  if (gy === null) return;
-  if (mode === "car") {
-    carState.pos.set(wx, gy, wz);
-    carState.speed = 0;
-    refreshShadow(carState.pos, true);
-  } else {
-    ominoState.pos.set(wx, gy, wz);
-    ominoState.targetWalk = null;
-    if (mode === "orbit") setMode("omino");
-    refreshShadow(ominoState.pos, true);
+
+// Mouse wheel zoom + drag pan + short-click teleport on the 3D minimap!
+let mmDragging = false;
+let mmMoved = 0;
+let mmLastX = 0;
+let mmLastY = 0;
+
+minimap.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const factor = e.deltaY > 0 ? 1.18 : 0.85;
+  mmZoom = THREE.MathUtils.clamp(mmZoom * factor, 0.12, 1.0);
+  if (mmZoomBtn) mmZoomBtn.textContent = mmZoom < 0.85 ? "Intera" : "Centra";
+}, { passive: false });
+
+minimap.addEventListener("pointerdown", (e) => {
+  e.stopPropagation();
+  mmDragging = true;
+  mmMoved = 0;
+  mmLastX = e.clientX;
+  mmLastY = e.clientY;
+});
+window.addEventListener("pointermove", (e) => {
+  if (!mmDragging) return;
+  const dx = e.clientX - mmLastX;
+  const dy = e.clientY - mmLastY;
+  mmMoved += Math.hypot(dx, dy);
+  mmLastX = e.clientX;
+  mmLastY = e.clientY;
+  const b = getMiniBounds();
+  mmCenter.x -= (dx / minimap.width) * (b.x_max - b.x_min);
+  mmCenter.z -= (dy / minimap.height) * (b.z_max - b.z_min);
+});
+window.addEventListener("pointerup", (e) => {
+  if (!mmDragging) return;
+  mmDragging = false;
+  if (mmMoved < 6) {
+    const rect = minimap.getBoundingClientRect();
+    const [wx, wz] = mapToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const gy = groundHeightAt(wx, wz, 220);
+    if (gy === null) return;
+    if (mode === "car") {
+      carState.pos.set(wx, gy, wz);
+      carState.speed = 0;
+      refreshShadow(carState.pos, true);
+    } else {
+      ominoState.pos.set(wx, gy, wz);
+      ominoState.targetWalk = null;
+      if (mode === "orbit") setMode("omino");
+      refreshShadow(ominoState.pos, true);
+    }
   }
 });
 
@@ -565,6 +650,7 @@ const ZONE_LABELS = {
   UniCal_GroundLayers: "Strade / Aree",
   Ponte_Pietro_Bucci: "Ponte Bucci",
   UniCal_Cubi: "Cubi",
+  UniCal_CubiFloors: "Interni Cubi",
   UniCal_Landmarks: "Landmark",
   UniCal_Context: "Contesto",
   UniCal_Trees: "Alberi",
@@ -614,7 +700,7 @@ async function init() {
       root.traverse((obj) => {
         if (!obj.isMesh) return;
         const parentName = obj.parent && obj.parent !== root ? obj.parent.name : obj.name;
-        const isGround = parentName.includes("Terrain") || parentName.includes("GroundLayers");
+        const isGround = parentName.includes("Terrain") || parentName.includes("GroundLayers") || parentName.includes("CubiFloors");
         const isBridge = parentName.includes("Ponte_Pietro_Bucci");
         obj.castShadow = !isGround;
         obj.receiveShadow = true;

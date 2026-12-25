@@ -33,7 +33,7 @@ def main() -> int:
 
     run([py, "tools/process_data.py"], "process")
 
-    blender_cmd = ["blender", "--background", "--factory-startup", "--python", "blender/builders/build_campus.py", "--"]
+    blender_cmd = ["blender", "--background", "--factory-startup", "--python-exit-code", "1", "--python", "blender/builders/build_campus.py", "--"]
     if args.no_render:
         blender_cmd.append("--no-render")
     run(blender_cmd, "blender-build")
