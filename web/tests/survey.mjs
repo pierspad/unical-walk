@@ -28,6 +28,9 @@ try {
   }
   const openMoreMenu = () => page.evaluate(() => { document.querySelector("#tracer-more-menu").open = true; });
   await select();
+  assert.equal(await page.isVisible(".topbar"),false);
+  assert.equal(await page.isVisible("#align-bar"),false);
+  assert.equal((await page.locator("#tracer-view").boundingBox()).y,0);
   // Test persistent 1-permission getDisplayMedia reuse with a synthetic browser stream.
   await openMoreMenu();
   assert.equal(await page.isChecked("#delay"), true);
@@ -80,6 +83,7 @@ try {
   assert.equal(await page.evaluate(() => window.testStream.active), false);
   // Verify parking entities are searchable & open the drawer cleanly
   await page.click("#tracer-back");
+  assert.equal(await page.isVisible(".topbar"),true);
   await page.fill("#search-input", "Parcheggio");
   await page.locator(".sr-item").filter({ hasText: /Parcheggio/ }).first().click();
   await page.waitForSelector("#building-drawer:not(.hidden)");
@@ -100,7 +104,15 @@ try {
   await upload();
   await page.click('#preview [value="save"]');
   await page.waitForSelector("#tracer-empty.hidden",{state:"attached"});
-  // Confirm predicted 3D surfaces and verify model3d refinement + confirmed status persisted
+  assert.equal(await page.isVisible("#align-bar"),true);
+  assert.match(await page.textContent("#fit-info"), /senza posa/);
+  const frame = {schema:"unical-frame-v1",building_id:"w1279361641",width:1366,height:850,
+    frame_id:"walk_42",pts_us:123456,center:[40,50,217],right:[1,0,0],forward:[0,1,0],
+    fx:1200,fy:1200,cx:683,cy:425};
+  await page.setInputFiles("#frame-pose",{name:"frame.json",mimeType:"application/json",
+    buffer:Buffer.from(JSON.stringify(frame))});
+  await page.waitForFunction(()=>JSON.parse(localStorage.unical_studio_annotations)
+    .buildings.w1279361641.views.NE.pose?.frame?.frame_id==="walk_42");
   await page.waitForSelector("#confirm-next:not(.hidden)");
   await page.click("#confirm-next");
   await page.waitForFunction(() => {
@@ -131,6 +143,9 @@ try {
   await page.reload();
   await select();
   await page.waitForSelector("#tracer-empty.hidden",{state:"attached"});
+  const saved = await page.evaluate(()=>JSON.parse(localStorage.unical_studio_annotations).buildings.w1279361641);
+  assert.equal(saved.views.NE.pose.frame.pts_us,123456);
+  assert.equal(saved.fit.observations,0);
   await openMoreMenu();
   page.once("dialog", d=>d.accept());
   await page.click("#remove-view");

@@ -46,7 +46,7 @@ svg {
   display: none !important;
 }
 
-/* --- Persistent 44px Top Navbar (ALWAYS visible above Tracer!) --- */
+/* --- Map navigation --- */
 .topbar {
   height: 44px;
   display: flex;
@@ -681,10 +681,13 @@ svg {
   border-top: 1px solid var(--border);
 }
 
-/* --- Sub-Navbar Inline Tracer (navbar ALWAYS stays visible!) --- */
+body:has(#tracer-view:not(.hidden)) > .topbar { display:none; }
+#fit-info { color:var(--muted); font-size:.73rem; }
+#tracer-save { color: var(--emerald); }
+
 .tracer-view {
   position: fixed;
-  top: 44px;
+  top: 0;
   left: 0;
   right: 0;
   bottom: 0;
@@ -1650,6 +1653,8 @@ svg {
   right: 0;
   z-index: 95;
   min-width: 230px;
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
   padding: 8px;
   border-radius: 10px;
   background: #141b24;

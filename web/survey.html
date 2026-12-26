@@ -294,7 +294,7 @@
       </aside>
     </main>
 
-    <!-- Sub-navbar Inline Tracer View (navbar UniCal stays ALWAYS visible!) -->
+    <!-- Focused capture workspace -->
     <section id="tracer-view" class="tracer-view hidden" aria-label="Editor viste">
       <div class="tracer-bar">
         <div class="tb-group">
@@ -304,6 +304,7 @@
           </button>
           <div class="tb-sep"></div>
           <span id="tracer-title" class="tracer-title"></span>
+          <button id="tracer-save" class="icon-btn hidden" type="button">Salva</button>
           <span id="tracer-pose" class="hidden"></span>
         </div>
 
@@ -316,7 +317,7 @@
         </div>
 
         <div class="tb-group">
-          <button id="confirm-next" class="icon-btn approve hidden" type="button" title="Conferma tutti i punti di questa foto, affina le predizioni 3D e passa alla prossima vista">
+          <button id="confirm-next" class="icon-btn approve hidden" type="button" title="Usa solo gli angoli verificati e passa alla prossima vista">
             <span>✓ Conferma e prossima →</span>
           </button>
           <button id="capture-all" class="icon-btn primary" type="button" title="Acquisisce tutte le viste mancanti da Google Earth e poi chiude la scheda Earth">
@@ -374,6 +375,8 @@
                 <span>Carica foto da file</span>
               </label>
               <input id="tracer-file-input" type="file" accept="image/*" hidden />
+              <label class="icon-btn full" for="frame-pose">Importa posa foto o frame · JSON</label>
+              <input id="frame-pose" type="file" accept=".json" hidden />
               <button id="remove-view" class="icon-btn danger full hidden" type="button">
                 <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
                 <span>Elimina questa foto</span>
@@ -430,6 +433,8 @@
               </div>
             </div>
             <button id="register" class="icon-btn full" type="button" title="Segna manualmente i 4 angoli di una parete verticale">Calibra muro manuale</button>
+            <button id="transfer-areas" class="icon-btn full" type="button">Riprendi aree da altre foto del muro</button>
+            <button id="verify-region" class="icon-btn full" type="button">Verifica tutti gli angoli dell’area selezionata</button>
             <button id="reset-predictions" class="icon-btn full" type="button" title="Rigenera Tetto e Pareti predette dal modello 3D">Ricalcola predizioni 3D</button>
             <div class="menu-sep"></div>
             <label class="menu-row" title="Quando attiva, questi elementi entrano anche nel modello 3D pubblico">
@@ -440,6 +445,7 @@
             <label class="menu-field"><span>Arretramento (m)</span><input type="number" step=".1" value="0" min="0" max="100" id="inset"></label>
           </div>
         </details>
+        <span id="fit-info" aria-live="polite"></span>
         <span id="alignment" class="align-pill"></span>
         <button class="open-model" type="button">Vedi in 3D</button>
         <label id="volume-options" class="hidden">Profondità m <input id="depth" type="number" min=".1" max="25" step=".1" value="1"></label>

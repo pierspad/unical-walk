@@ -95,6 +95,9 @@ def _normalize_annotations(body: dict) -> dict:
                 or v_clean.get("registration")
                 or v_clean.get("confirmed")
                 or v_clean.get("occluded")
+                or v_clean.get("hiddenRegions")
+                or v_clean.get("unposed")
+                or (v_clean.get("pose") or {}).get("frame")
                 or (v_clean.get("pose") or {}).get("actual")
             )
             if has_data:
@@ -108,6 +111,7 @@ def _normalize_annotations(body: dict) -> dict:
             or bann.get("height_override_m") is not None
             or bann.get("ignore_lidar")
             or bann.get("archetype")
+            or bann.get("revisions")
             or bann.get("model3d")
         )
         if not has_meta:

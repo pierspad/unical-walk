@@ -1,6 +1,7 @@
 import "./survey.css";
 import {projectView,rectify,sides,suggestedSide,surfaceColors,toWorld,unrectify} from "./registration.js";
-import {defaultModelParams,predictBuildingSurfaces,refineModelFromConfirmed} from "./projection3d.js";
+import {readFrame, regionCorner} from "./projection3d.js";
+import {archiveView, markMeasured, refreshRegions, refit, transferAreas} from "./viewEvidence.js";
 
 const params = new URLSearchParams(window.location.search);
 const customApi = params.get("api") || "";
@@ -201,7 +202,7 @@ function persistLocal() {
   try {
     localStorage.setItem("unical_studio_annotations", JSON.stringify(state.annotations));
   } catch {
-    // optional
+    toast("Memoria locale piena. Esporta le annotazioni prima di chiudere.", 6000);
   }
 }
 
@@ -1337,12 +1338,19 @@ async function removePhotos(dir) {
       const v = ensureBuildingRecord(id).views[d];
       if (v?.photo?.startsWith("local:")) await localImage(v.photo, "remove");
       if (v) {
+        archiveView(ensureBuildingRecord(id),d);
         delete v.photo;
+        delete v.imageSize;
+        delete v.pose;
+        delete v.hiddenRegions;
+        delete v.unposed;
+        delete v.occluded;
         v.confirmed = false;
         delete v.regions;
       }
       if (state.localViews[id]) delete state.localViews[id][d];
     }
+    refit(b, ensureBuildingRecord(id));
     persistLocal();
     if (state.localMode && !await saveToRepo(true)) return;
     if (id !== state.selectedId) return;
@@ -1626,6 +1634,7 @@ function pushUndo() {
     doors: v.doors || [],
     windows: v.windows || [],
     regions: v.regions || [],
+    hiddenRegions: v.hiddenRegions || [],
     confirmed: Boolean(v.confirmed),
     registration: v.registration || null,
   })));
@@ -1642,11 +1651,14 @@ function performUndo() {
   v.doors = snap.doors;
   v.windows = snap.windows;
   v.regions = snap.regions;
+  v.hiddenRegions = snap.hiddenRegions;
   v.confirmed = Boolean(snap.confirmed);
   if (snap.registration) v.registration = snap.registration;
   else delete v.registration;
   syncUndoBtn();
-  changedTrace(v);
+  refit(getBuilding(state.selectedId),ensureBuildingRecord(state.selectedId));
+  persistLocal();
+  alignmentStatus();
   const b = getBuilding(state.selectedId);
   if (b) {
     renderDirBar(b);
@@ -1669,14 +1681,23 @@ document.addEventListener("click", (e) => {
 
 function syncConfirmBtn() {
   const btn = document.querySelector("#confirm-next");
-  if (btn) btn.classList.toggle("hidden", !state.tracerImg);
+  if (btn) {
+    btn.classList.toggle("hidden", !state.tracerImg);
+    btn.disabled = Boolean(state.annotations.buildings?.[state.selectedId]?.views?.[state.tracerDir]?.occluded);
+  }
+  byId("align-bar").classList.toggle("hidden", !state.tracerImg);
+  byId("tracer-save").classList.toggle("hidden", !state.localMode);
 }
 
-function syncWallRegFromRegion(b, vrec, r) {
+function syncWallRegFromRegion(b, vrec, r, generated = false) {
   if (!b || !vrec || !r || r.kind !== "wall" || r.side == null || !Array.isArray(r.pts) || r.pts.length !== 4) return;
   if (!rectify(r.pts)) return;
+  // A different wall must not inherit features drawn on the registered plane.
+  if (vrec.registration?.manual || (vrec.registration && vrec.registration.side !== r.side &&
+      (vrec.lines?.length || vrec.doors?.length || vrec.windows?.length || vrec.registration.status === "checked"))) return;
   const effH = Number(byId("wall-height").value) || b.height_m || (b.levels || 3) * 3.6;
   vrec.registration = {
+    generated,
     corners: r.pts.map(([x, y]) => [Number(x.toFixed(4)), Number(y.toFixed(4))]),
     side: r.side,
     height: effH,
@@ -1690,54 +1711,90 @@ function syncWallRegFromRegion(b, vrec, r) {
 
 function ensurePredictedRegions(b, vrec, img, forceReset = false) {
   if (!b || !vrec || !img) return;
-  const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-  const rec = ensureBuildingRecord(b.id);
-  const preds = predictBuildingSurfaces(b, vrec.pose || state.tracerPose, aspect, rec.model3d);
-  if (forceReset || !Array.isArray(vrec.regions) || !vrec.regions.length) {
-    if (forceReset) {
-      const customs = (vrec.regions || []).filter((r) => r.kind === "custom");
-      vrec.regions = [...preds, ...customs];
-      vrec.confirmed = false;
-    } else {
-      vrec.regions = preds;
-    }
-  } else {
-    // Keep every confirmed & custom region intact, refresh only unconfirmed predicted surfaces
-    const kept = vrec.regions.filter((r) => r.confirmed || r.kind === "custom");
-    const keptIds = new Set(kept.map((r) => r.id));
-    vrec.regions = [...kept, ...preds.filter((p) => !keptIds.has(p.id))];
-  }
+  vrec.imageSize = [img.naturalWidth,img.naturalHeight];
+  vrec.pose ??= state.tracerPose;
+  if (forceReset) vrec.hiddenRegions = [];
+  refreshRegions(b, vrec, state.tracerDir, ensureBuildingRecord(b.id).model3d);
   if (!vrec.registration?.corners) {
-    const firstWall = (vrec.regions || []).find((r) => r.kind === "wall" && rectify(r.pts));
-    if (firstWall) syncWallRegFromRegion(b, vrec, firstWall);
+    const firstWall = vrec.regions?.find(r => r.kind === "wall" && rectify(r.pts));
+    if (firstWall) syncWallRegFromRegion(b, vrec, firstWall, true);
   }
 }
 
-function refreshOtherViewsPredictions(b, aspect) {
-  const rec = ensureBuildingRecord(b.id);
-  for (const [d, v] of Object.entries(rec.views || {})) {
-    if (d === state.tracerDir || !v?.pose || !Array.isArray(v.regions)) continue;
-    const preds = predictBuildingSurfaces(b, v.pose, aspect, rec.model3d);
-    const kept = v.regions.filter((r) => r.confirmed || r.kind === "custom");
-    const keptIds = new Set(kept.map((r) => r.id));
-    v.regions = [...kept, ...preds.filter((p) => !keptIds.has(p.id))];
-  }
-}
+byId("tracer-save").onclick = () => saveToRepo(false);
+byId("verify-region").onclick = () => {
+  const view = getActiveViewRec();
+  const region = view?.regions?.find(r => r.id === state.selectedRegionId);
+  if (!region) return toast("Seleziona prima un’area");
+  pushUndo();
+  markMeasured(region);
+  view.confirmed = false;
+  refit(getBuilding(state.selectedId),ensureBuildingRecord(state.selectedId));
+  closeTracerMenus();
+  changedTrace(view);
+  drawTracer();
+  toast("Angoli verificati. Conferma la vista per aggiornare le altre foto.");
+};
+
+byId("transfer-areas").onclick = () => {
+  const record = ensureBuildingRecord(state.selectedId);
+  const copies = transferAreas(record.views,state.tracerDir);
+  if (!copies.length) return toast("Nessuna nuova area. Allinea lo stesso muro nelle due foto e conferma la prima.");
+  pushUndo();
+  const view = getActiveViewRec();
+  (view.regions ??= []).push(...copies);
+  closeTracerMenus();
+  persistLocal();
+  alignmentStatus();
+  drawTracer();
+  toast(copies.length+" aree proposte. Verifica gli angoli prima di usarle.");
+};
+
+byId("frame-pose").onchange = async e => {
+  const input = e.target, file = input.files[0];
+  const view = getActiveViewRec(), img = state.tracerImg, b = getBuilding(state.selectedId);
+  input.value = "";
+  if (!file || !img || !view) return toast("Carica prima il fotogramma");
+  try {
+    if (file.size > 16384) throw Error("File di posa troppo grande");
+    const frame = readFrame(JSON.parse(await file.text()),b,[img.naturalWidth,img.naturalHeight]);
+    if (state.tracerImg !== img || !state.tracerOpen) return;
+    const record = ensureBuildingRecord(b.id);
+    archiveView(record,state.tracerDir);
+    undoStack.length = 0;
+    syncUndoBtn();
+    view.pose = {frame,dir:state.tracerDir};
+    view.unposed = false;
+    view.confirmed = false;
+    refit(b,record);
+    ensurePredictedRegions(b,view,img);
+    closeTracerMenus();
+    persistLocal();
+    alignmentStatus();
+    drawTracer();
+    toast("Posa collegata a " + frame.frame_id);
+  } catch (error) { toast(error.message); }
+};
 
 function alignmentStatus() {
   const b = getBuilding(state.selectedId);
   const v = state.annotations.buildings?.[b?.id]?.views?.[state.tracerDir];
   const result = v && projectView(b,v);
   const regBtn = byId("register");
+  const fit = state.annotations.buildings?.[b?.id]?.fit;
+  const summary = v?.occluded ? "Vista esclusa" : v?.unposed ? "Foto senza posa · allinea il muro o importa la posa" :
+    fit?.views ? fit.views+" viste · "+fit.observations+" misure · "+fit.corners+" angoli 3D" : "Trascina un angolo e conferma la vista";
+  byId("fit-info").textContent = summary;
+  byId("fit-info").title = fit?.rmse != null ? "Errore RMS del modello di base in coordinate normalizzate: "+fit.rmse : summary;
   const regCount = (v?.regions || []).length;
   const confCount = (v?.regions || []).filter((r) => r.confirmed).length;
   byId("alignment").textContent = corners ?
     "Clic " + (corners.length+1) + "/4 · " + ["basso-sx","basso-dx","alto-dx","alto-sx"][corners.length] :
     result?.features.length ? result.features.length + " elementi 3D" + (result.rejected ? " · " + result.rejected + " fuori" : "") :
-    regCount ? `${confCount}/${regCount} aree confermate` :
+    regCount ? `${confCount}/${regCount} aree con misure` :
     "";
   regBtn.classList.toggle("pulse-cta", !result && !corners && !regCount && Boolean(state.tracerImg));
-  checkWall.disabled = !result?.features.length || !!corners || !!result.rejected;
+  checkWall.disabled = !result || !!corners || !!result.rejected;
   checkWall.checked = v?.registration?.status === "checked";
   regBtn.textContent = corners ? "Annulla" : "Calibra muro manuale";
 }
@@ -1780,7 +1837,7 @@ function resetAlignment(b,pose) {
 function updateRegistration() {
   const v=getActiveViewRec();
   if (v.registration) {
-    Object.assign(v.registration,{side:Number(wall.value),height:Number(height.value),floor:Number(byId("floor").value),inset:Number(byId("inset").value),status:"draft"});
+    Object.assign(v.registration,{generated:false,side:Number(wall.value),height:Number(height.value),floor:Number(byId("floor").value),inset:Number(byId("inset").value),status:"draft"});
     persistLocal();
   }
   showSide(getBuilding(state.selectedId));
@@ -1804,7 +1861,7 @@ function markCorner(point) {
   corners.push(point);
   if (corners.length===4) {
     if (rectify(corners)) {
-      getActiveViewRec().registration={corners,side:Number(wall.value),height:Number(height.value),floor:Number(byId("floor").value),inset:Number(byId("inset").value),status:"draft"};
+      getActiveViewRec().registration={manual:true,corners,side:Number(wall.value),height:Number(height.value),floor:Number(byId("floor").value),inset:Number(byId("inset").value),status:"draft"};
       persistLocal();
     } else toast("Angoli non validi. Riparti dalla base sinistra.");
     corners=null;
@@ -1980,11 +2037,12 @@ function openTracer(b, pose) {
   state.tracerDir = pose.dir;
   const savedPose = state.annotations.buildings?.[b.id]?.views?.[pose.dir]?.pose;
   state.tracerPose = {
-    lat: pose.lat, lon: pose.lon, alt_m: pose.alt_m,
+    dir:pose.dir, lat: pose.lat, lon: pose.lon, alt_m: pose.alt_m,
     dist_m: pose.dist_m, heading_deg: pose.heading_deg, tilt_deg: pose.tilt_deg,
     ...(savedPose?.actual ? { actual: savedPose.actual } : pose.actual ? { actual: pose.actual } : {}),
   };
   state.tracerImg = null;
+  dragHandle = null;
   state.lineStart = null;
   state.doorStart = null;
   state.selectedRegionId = null;
@@ -2073,37 +2131,34 @@ confirmNextBtn?.addEventListener("click", async () => {
   const vrec = getActiveViewRec();
   if (!b || !vrec || !state.tracerImg) return;
   const rec = ensureBuildingRecord(b.id);
+  if (vrec.occluded) return;
+  const confirmedDir = state.tracerDir;
   vrec.confirmed = true;
-  for (const r of vrec.regions || []) {
-    r.confirmed = true;
-    r.predicted = false;
-  }
-  const activeWall = (vrec.regions || []).find((r) => r.id === state.selectedRegionId && r.kind === "wall")
-    || (vrec.regions || []).find((r) => r.kind === "wall");
-  if (activeWall) syncWallRegFromRegion(b, vrec, activeWall);
-
-  const aspect = state.tracerImg.naturalWidth / Math.max(1, state.tracerImg.naturalHeight);
-  const fit = refineModelFromConfirmed(b, rec.views, aspect, rec.model3d || defaultModelParams());
-  rec.model3d = fit.params;
-  refreshOtherViewsPredictions(b, aspect);
+  vrec.reviewedAt = new Date().toISOString();
+  const fit = refit(b, rec);
   persistLocal();
-  if (state.localMode) await saveToRepo(true);
+  if (state.localMode && !await saveToRepo(true)) return;
+  if (!current(b.id,confirmedDir)) return;
   renderDirBar(b);
 
   const curIdx = COMPASS.findIndex((c) => c.dir === state.tracerDir);
   let nextMeta = null;
+  let best = -Infinity;
   for (let step = 1; step <= COMPASS.length; step++) {
     const cand = COMPASS[(curIdx + step) % COMPASS.length];
     if (viewPhotoRel(b.id, cand.dir) && !rec.views[cand.dir]?.confirmed && !rec.views[cand.dir]?.occluded) {
-      nextMeta = cand;
-      break;
+      // Prefer a new baseline, then clockwise order. Opposite views share fewer walls.
+      const separation = Math.min(step,8-step);
+      const score = fit.viewCount ? -Math.abs(separation-2) : -step;
+      if (score > best) { best = score; nextMeta = cand; }
     }
   }
+  const result = fit.viewCount ? `${fit.viewCount} viste · ${rec.fit.corners} angoli triangolati` : "nessun angolo misurato";
   if (nextMeta) {
-    toast(`✓ ${state.tracerDir} confermata · modello affinato su ${fit.viewCount} viste`);
+    toast(`✓ ${state.tracerDir} confermata · ${result}`);
     openTracer(b, computePose(b, nextMeta.dir, nextMeta.heading, currentPoseOptions()));
   } else {
-    toast(`Tutte le viste confermate · modello affinato su ${fit.viewCount} viste`);
+    toast(`Viste disponibili completate · ${result}`);
     setGalleryOpen(true);
   }
 });
@@ -2145,7 +2200,13 @@ async function saveCapturedBlob(id, dir, pose, file, source) {
   } else {
     await localImage(path, "put", file);
   }
-  ensureBuildingRecord(id).views[dir] = { photo: path, source, pose, lines: [], doors: [], windows: [] };
+  const record = ensureBuildingRecord(id);
+  archiveView(record,dir);
+  const planned = {...pose,dir};
+  delete planned.actual;
+  delete planned.frame;
+  record.views[dir] = {photo:path,source,pose:planned,unposed:source==="file",lines:[],doors:[],windows:[]};
+  refit(getBuilding(id),record);
   persistLocal();
 }
 
@@ -2207,7 +2268,9 @@ async function captureViaLocalBrowser(b, targets, delayMs, onLabel) {
         const t = targets.find((x) => x.dir === ev.dir);
         const basePose = t ? computePose(b, t.dir, t.heading, poseOpts) : computePose(b, ev.dir, 0, poseOpts);
         const pose = ev.actual_pose ? { ...basePose, actual: ev.actual_pose } : basePose;
-        ensureBuildingRecord(b.id).views[ev.dir] = {
+        const record = ensureBuildingRecord(b.id);
+        archiveView(record,ev.dir);
+        record.views[ev.dir] = {
           photo: ev.path,
           source: "earth_auto",
           pose,
@@ -2215,6 +2278,7 @@ async function captureViaLocalBrowser(b, targets, delayMs, onLabel) {
           doors: [],
           windows: [],
         };
+        refit(b,record);
         captured++;
         persistLocal();
         renderDirBar(b);
@@ -2403,7 +2467,10 @@ toggleOccludedBtn?.addEventListener("click", async () => {
   const vrec = getActiveViewRec();
   if (!b || !vrec) return;
   vrec.occluded = !vrec.occluded;
-  if (vrec.occluded) vrec.confirmed = false;
+  refit(b,ensureBuildingRecord(b.id));
+  syncConfirmBtn();
+  alignmentStatus();
+  drawTracer();
   persistLocal();
   if (state.localMode) await saveToRepo(true);
   renderDirBar(b);
@@ -2439,8 +2506,7 @@ traceLabelInput?.addEventListener("input", () => {
   const r = (vrec?.regions || []).find((x) => x.id === state.selectedRegionId);
   if (!r) return;
   r.label = traceLabelInput.value;
-  r.confirmed = true;
-  r.predicted = false;
+  r.renamed = true;
   persistLocal();
   drawTracer();
 });
@@ -2569,7 +2635,7 @@ function findHandleAt(clientX, clientY) {
   const regs = vrec.regions || [];
   const hasWallRegion = regs.some((r) => r.kind === "wall");
   const regCorners = vrec.registration?.corners;
-  if (!hasWallRegion && Array.isArray(regCorners) && regCorners.length === 4) {
+  if ((!hasWallRegion || vrec.registration?.manual) && Array.isArray(regCorners) && regCorners.length === 4) {
     for (let i = 0; i < 4; i++) {
       if (checkPt(regCorners[i])) return { type: "corner", idx: i };
     }
@@ -2645,9 +2711,10 @@ function drawTracer() {
     ctx.setLineDash([]);
 
     // Draw corner handles
-    for (const pt of r.pts) {
+    for (const [j,pt] of r.pts.entries()) {
       const [hx, hy] = toPx(pt);
-      ctx.fillStyle = r.confirmed ? pal.stroke : "#0b0f14";
+      const measured = r.confirmed && (!r.measured || r.measured.includes(j));
+      ctx.fillStyle = measured ? "#34c38f" : "#0b0f14";
       ctx.strokeStyle = isSel ? "#ffffff" : pal.stroke;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -2663,7 +2730,8 @@ function drawTracer() {
       cx += px; cy += py;
     }
     cx /= r.pts.length; cy /= r.pts.length;
-    const tag = `${r.confirmed ? "✓ " : "~ "}${r.label || "Area"}`;
+    const prefix = r.measured && r.measured.length < r.pts.length ? r.measured.length+"/"+r.pts.length+" " : r.confirmed ? "✓ " : "~ ";
+    const tag = prefix + (r.label || "Area");
     ctx.font = "600 11px Inter, system-ui, sans-serif";
     const tw = ctx.measureText(tag).width;
     ctx.fillStyle = "rgba(11, 15, 20, 0.84)";
@@ -2705,7 +2773,7 @@ function drawTracer() {
   }
 
   const hasWallRegion = (vrec?.regions || []).some((r) => r.kind === "wall");
-  const showManualReg = Boolean(corners) || !hasWallRegion;
+  const showManualReg = Boolean(corners) || !hasWallRegion || vrec?.registration?.manual;
   const outline = showManualReg ? (corners || vrec?.registration?.corners || []) : [];
   // Subtle perspective verification grid inside the calibrated wall quad
   if (showManualReg && outline.length === 4) {
@@ -2847,6 +2915,28 @@ function drawTracer() {
     ctx.fill();
     ctx.stroke();
   }
+  if (dragHandle?.point && dragHandle.type !== "region_move" && Math.min(rw,rh)>160) {
+    const [x,y] = toPx(dragHandle.point);
+    const cx = x < rw/2 ? x+78 : x-78;
+    const cy = Math.max(56,Math.min(rh-56,y-60));
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.beginPath();
+    ctx.arc(0,0,49,0,Math.PI*2);
+    ctx.fillStyle="#080b0f";
+    ctx.fill();
+    ctx.clip();
+    ctx.drawImage(state.tracerImg,3*(box.x-x),3*(box.y-y),3*box.w,3*box.h);
+    ctx.beginPath();
+    ctx.arc(0,0,47,0,Math.PI*2);
+    for (const sign of [-1,1]) {
+      ctx.moveTo(sign*4,0); ctx.lineTo(sign*16,0);
+      ctx.moveTo(0,sign*4); ctx.lineTo(0,sign*16);
+    }
+    ctx.lineWidth=3; ctx.strokeStyle="#111"; ctx.stroke();
+    ctx.lineWidth=1.5; ctx.strokeStyle="#fff"; ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function pointSegDist(px, py, x0, y0, x1, y1) {
@@ -2907,6 +2997,11 @@ function deleteAtPoint(rawPt, clientX, clientY) {
   if (ri >= 0) {
     pushUndo();
     const removed = vrec.regions.splice(ri, 1)[0];
+    if (removed.kind !== "custom") {
+      (vrec.hiddenRegions ??= []).push(removed.id);
+      vrec.confirmed = false;
+      refit(getBuilding(state.selectedId),ensureBuildingRecord(state.selectedId));
+    }
     if (state.selectedRegionId === removed.id) state.selectedRegionId = null;
     changedTrace(vrec);
     drawTracer();
@@ -2992,11 +3087,12 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
           const rect = els.tracerCanvas.getBoundingClientRect();
           const box = tracerBox(rect.width, rect.height);
           if (box) {
-            const [gx, gy] = r.pts[handle.ptIdx];
+            const n = getBuilding(state.selectedId).footprint_m.length;
+            const key = regionCorner(r,handle.ptIdx,n);
             (vrec.regions || []).forEach((other, rIdx) => {
               (other.pts || []).forEach((opt, pIdx) => {
                 if (rIdx === handle.idx && pIdx === handle.ptIdx) return;
-                if (Math.hypot((opt[0] - gx) * box.w, (opt[1] - gy) * box.h) <= 10) {
+                if (key && key === regionCorner(other,pIdx,n)) {
                   coupled.push({ rIdx, pIdx });
                 }
               });
@@ -3083,9 +3179,11 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
   if (!rawPt) return;
 
   if (dragHandle) {
+    dragHandle.edited = true;
     const vrec = getActiveViewRec();
     if (!vrec) return;
     const pt = [Number(rawPt[0].toFixed(4)), Number(rawPt[1].toFixed(4))];
+    dragHandle.point = pt;
     if (dragHandle.type === "corner" && vrec.registration?.corners) {
       const next = vrec.registration.corners.map((c, idx) => idx === dragHandle.idx ? pt : c);
       if (rectify(next)) vrec.registration.corners = next;
@@ -3093,15 +3191,14 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
       const b = getBuilding(state.selectedId);
       const r = vrec.regions[dragHandle.idx];
       r.pts[dragHandle.ptIdx] = pt;
-      r.confirmed = true;
-      r.predicted = false;
+      markMeasured(r,dragHandle.ptIdx);
+      vrec.confirmed = false;
       if (r.kind === "wall" && r.pts.length === 4 && b) syncWallRegFromRegion(b, vrec, r);
       for (const c of dragHandle.coupled || []) {
         const cr = vrec.regions[c.rIdx];
         if (!cr || !cr.pts?.[c.pIdx]) continue;
         cr.pts[c.pIdx] = [...pt];
-        cr.confirmed = true;
-        cr.predicted = false;
+        markMeasured(cr,c.pIdx);
         if (cr.kind === "wall" && cr.pts.length === 4 && b) syncWallRegFromRegion(b, vrec, cr);
       }
     } else if (dragHandle.type === "region_move" && vrec.regions?.[dragHandle.idx]) {
@@ -3112,8 +3209,8 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
         Number(Math.min(1, Math.max(0, ox + dx)).toFixed(4)),
         Number(Math.min(1, Math.max(0, oy + dy)).toFixed(4)),
       ]);
-      r.confirmed = true;
-      r.predicted = false;
+      markMeasured(r);
+      vrec.confirmed = false;
       if (r.kind === "wall" && r.pts.length === 4) {
         const b = getBuilding(state.selectedId);
         if (b) syncWallRegFromRegion(b, vrec, r);
@@ -3144,10 +3241,24 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
   }
 });
 
-els.tracerCanvas.addEventListener("pointerup", () => {
+els.tracerCanvas.addEventListener("pointerup", finishDrag);
+els.tracerCanvas.addEventListener("pointercancel", () => {
+  state.doorStart = null;
+  finishDrag();
+});
+function finishDrag() {
   if (dragHandle) {
+    if (!dragHandle.edited) {
+      undoStack.pop();
+      syncUndoBtn();
+      dragHandle = null;
+      drawTracer();
+      return;
+    }
+    const regionEdit = dragHandle.type.startsWith("region");
     dragHandle = null;
     const vrec = getActiveViewRec();
+    if (regionEdit && vrec && !vrec.confirmed) refit(getBuilding(state.selectedId),ensureBuildingRecord(state.selectedId));
     if (vrec) changedTrace(vrec);
     drawTracer();
     return;
@@ -3179,7 +3290,7 @@ els.tracerCanvas.addEventListener("pointerup", () => {
   }
   state.doorStart = null;
   drawTracer();
-});
+}
 
 els.btnSave.addEventListener("click", () => saveToRepo(false));
 els.inputImport.addEventListener("change", async (e) => {

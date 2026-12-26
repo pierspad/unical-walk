@@ -8,7 +8,7 @@
     "dev": "vite --port 5173",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "test": "node tests/registration.mjs && node tests/survey.mjs && node tests/routes.mjs"
+    "test": "node tests/registration.mjs && node tests/evidence.mjs && node tests/survey.mjs && node tests/routes.mjs"
   },
   "dependencies": {
     "three": "^0.174.0",

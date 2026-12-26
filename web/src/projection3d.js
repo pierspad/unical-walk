@@ -62,6 +62,10 @@ function hasActualPose(pose) {
 export function cameraBasis(b, pose, extraCamDz = 0) {
   const [cx, cy] = buildingCenter(b);
   const baseAsl = b?.lidar?.dtm_m ?? b?.ground_asl_m ?? 210;
+  if (pose?.frame) {
+    const {center:[x,y,z],right,forward} = pose.frame;
+    return {C:[x,y,z-baseAsl],right,forward,up:norm(cross(right,forward)),frame:pose.frame};
+  }
   let T, dist, hRad, tRad, fovDeg;
 
   if (hasActualPose(pose)) {
@@ -92,7 +96,7 @@ export function cameraBasis(b, pose, extraCamDz = 0) {
   ];
   const forward = norm([T[0] - C[0], T[1] - C[1], T[2] - C[2]]);
   const worldUp = [0, 0, 1];
-  const right = norm(cross(forward, worldUp));
+  const right = Math.hypot(forward[0], forward[1]) < 1e-8 ? [Math.cos(hRad), -Math.sin(hRad), 0] : norm(cross(forward, worldUp));
   const up = cross(right, forward);
   return { C, T, forward, right, up, fovDeg };
 }
@@ -100,13 +104,18 @@ export function cameraBasis(b, pose, extraCamDz = 0) {
 export function projectPoint3D(pt3, b, pose, aspect = 16 / 9, rawParams = DEFAULT_PARAMS) {
   const params = rawParams || DEFAULT_PARAMS;
   const legacyDz = !hasActualPose(pose) && pose?.dir ? Number(params.viewDz?.[pose.dir]) || 0 : 0;
-  const { C, forward, right, up, fovDeg } = cameraBasis(b, pose, legacyDz);
+  const basis = cameraBasis(b, pose, legacyDz);
+  return projectWithBasis(pt3, basis, aspect, params);
+}
+
+function projectWithBasis(pt3, {C, forward, right, up, fovDeg, frame}, aspect, params) {
   const P = [pt3[0] + (params.dx || 0), pt3[1] + (params.dy || 0), pt3[2] + (params.dz || 0)];
   const v = [P[0] - C[0], P[1] - C[1], P[2] - C[2]];
   const pz = dot(v, forward);
   if (pz <= 0.5) return null;
   const px = dot(v, right);
   const py = dot(v, up);
+  if (frame) return [frame.cx+frame.fx*px/pz, frame.cy-frame.fy*py/pz];
   const tanHalfV = Math.tan(((fovDeg || 35) * Math.PI) / 360) * (params.fovScale || 1.0);
   const tanHalfH = tanHalfV * (aspect || 16 / 9);
   const nx = 0.5 + (px / (pz * tanHalfH)) * 0.5 + (params.ox || 0);
@@ -123,13 +132,25 @@ export function predictBuildingSurfaces(b, pose, aspect = 16 / 9, rawParams = nu
   if (fp.length < 3 || !pose) return [];
   const params = { ...DEFAULT_PARAMS, ...(rawParams || {}) };
 
+  const baseH = b.height_m || (b.levels || 3) * 3.6;
+  const H = Math.max(2, baseH + (params.dh || 0));
+  const legacyDz = !hasActualPose(pose) && pose?.dir ? Number(params.viewDz?.[pose.dir]) || 0 : 0;
+  const camera = cameraBasis(b, pose, legacyDz);
+  const { C } = camera;
+  const point = (index, top) => {
+    const [x,y] = fp[index];
+    const track = params.tracks?.[cornerKey(index, top)];
+    const xyz = track?.anchor?.[0] === x && track.anchor[1] === y ? track.xyz : null;
+    return projectWithBasis(xyz || [x, y, top ? H : 0], camera, aspect, params);
+  };
+
   // Flat ground entities: parkings, plazas, or ultra-low slabs
   if (
     b.entity_type === "parking" ||
     b.entity_type === "plaza" ||
     (b.height_m != null && Number(b.height_m) < 0.8)
   ) {
-    const groundPts = fp.map(([x, y]) => projectPoint3D([x, y, 0], b, pose, aspect, params));
+    const groundPts = fp.map((_, i) => point(i, false));
     if (groundPts.every(Boolean) && anyVisible(groundPts)) {
       return [
         {
@@ -145,16 +166,12 @@ export function predictBuildingSurfaces(b, pose, aspect = 16 / 9, rawParams = nu
     return [];
   }
 
-  const baseH = b.height_m || (b.levels || 3) * 3.6;
-  const H = Math.max(2, baseH + (params.dh || 0));
-  const legacyDz = !hasActualPose(pose) && pose?.dir ? Number(params.viewDz?.[pose.dir]) || 0 : 0;
-  const { C } = cameraBasis(b, pose, legacyDz);
   const ccw = isCCW(fp);
   const out = [];
 
   // 1. Roof polygon (top of footprint at z = H)
-  const roofPts = fp.map(([x, y]) => projectPoint3D([x, y, H], b, pose, aspect, params));
-  if (roofPts.every(Boolean) && anyVisible(roofPts)) {
+  const roofPts = fp.map((_, i) => point(i, true));
+  if (C[2] > H + params.dz && roofPts.every(Boolean) && anyVisible(roofPts)) {
     out.push({
       id: "roof",
       kind: "roof",
@@ -179,11 +196,8 @@ export function predictBuildingSurfaces(b, pose, aspect = 16 / 9, rawParams = nu
     const toCam = norm([C[0] - mid[0], C[1] - mid[1], C[2] - mid[2]]);
     if (dot(nrm, toCam) <= 0.08) continue;
 
-    const bl = projectPoint3D([a[0], a[1], 0], b, pose, aspect, params);
-    const br = projectPoint3D([d[0], d[1], 0], b, pose, aspect, params);
-    const tr = projectPoint3D([d[0], d[1], H], b, pose, aspect, params);
-    const tl = projectPoint3D([a[0], a[1], H], b, pose, aspect, params);
-    const wallPts = [bl, br, tr, tl];
+    const next = (i+1) % fp.length;
+    const wallPts = [point(i,false), point(next,false), point(next,true), point(i,true)];
     if (wallPts.every(Boolean) && anyVisible(wallPts)) {
       out.push({
         id: `wall_${i}`,
@@ -234,39 +248,45 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
   const legacyDirs = new Set();
 
   for (const [dir, view] of Object.entries(viewsMap || {})) {
-    if (!view || view.occluded === true) continue;
-    const pose = view?.pose;
-    if (!pose) continue;
-    const poseWithDir = pose.dir ? pose : { ...pose, dir };
-    const isLegacy = !hasActualPose(poseWithDir);
+    if (!view?.pose || view.occluded || view.confirmed === false || view.unposed) continue;
+    const pose = { ...view.pose, dir };
+    const seen = new Map();
     for (const r of view.regions || []) {
       if (!r?.confirmed || !Array.isArray(r.pts)) continue;
-      if (r.id === "roof" && r.pts.length === fp.length) {
-        dirs.add(dir);
-        if (isLegacy) legacyDirs.add(dir);
-        for (let j = 0; j < fp.length; j++) {
-          obs.push({ x: fp[j][0], y: fp[j][1], isTop: true, target: r.pts[j], pose: poseWithDir });
+      for (const [j, target] of r.pts.entries()) {
+        // Old confirmed regions have no measured-index list. New edits are point-specific.
+        if (Array.isArray(r.measured) && !r.measured.includes(j)) continue;
+        if (!Array.isArray(target) || target.length !== 2 || !target.every(Number.isFinite)) continue;
+        const key = regionCorner(r, j, fp.length);
+        if (!key) continue;
+        const index = Number(key.slice(1));
+        const [x,y] = fp[index];
+        const previous = seen.get(key);
+        // Conflicting intentionally detached handles are ambiguous, never average across a seam.
+        if (previous === null || (previous && Math.hypot(previous.target[0]-target[0],previous.target[1]-target[1]) > .002)) {
+          seen.set(key, null);
+          continue;
         }
-      } else if (r.id === "ground" && r.pts.length === fp.length) {
-        dirs.add(dir);
-        if (isLegacy) legacyDirs.add(dir);
-        for (let j = 0; j < fp.length; j++) {
-          obs.push({ x: fp[j][0], y: fp[j][1], isTop: false, target: r.pts[j], pose: poseWithDir });
-        }
-      } else if (r.kind === "wall" && r.side != null && r.pts.length === 4) {
-        const a = fp[r.side];
-        const d = fp[(r.side + 1) % fp.length];
-        if (!a || !d) continue;
-        dirs.add(dir);
-        if (isLegacy) legacyDirs.add(dir);
-        obs.push({ x: a[0], y: a[1], isTop: false, target: r.pts[0], pose: poseWithDir });
-        obs.push({ x: d[0], y: d[1], isTop: false, target: r.pts[1], pose: poseWithDir });
-        obs.push({ x: d[0], y: d[1], isTop: true, target: r.pts[2], pose: poseWithDir });
-        obs.push({ x: a[0], y: a[1], isTop: true, target: r.pts[3], pose: poseWithDir });
+        seen.set(key, {key, x, y, isTop:key[0]==="t", target, pose, aspect:viewAspect(view, aspect)});
       }
+    }
+    for (const o of seen.values()) {
+      if (!o) continue;
+      dirs.add(dir);
+      if (!hasActualPose(pose) && !pose.frame) legacyDirs.add(dir);
+      obs.push(o);
     }
   }
 
+  // Evaluating the solver repeatedly used to rebuild a camera per vertex.
+  const cache = new Map();
+  function basis(o,p) {
+    const dir = o.pose.dir;
+    const dz = legacyDirs.has(dir) ? p.viewDz?.[dir] || 0 : 0;
+    if (cache.get(dir)?.dz !== dz) cache.set(dir, {dz, basis:cameraBasis(b,o.pose,dz)});
+    return cache.get(dir).basis;
+  }
+  delete params.tracks;
   const viewCount = dirs.size;
   if (!obs.length || !viewCount) {
     return { params, rmse: null, viewCount: 0 };
@@ -286,11 +306,13 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
     let err = 0;
     for (let i = 0; i < obs.length; i++) {
       const o = obs[i];
-      const pr = projectPoint3D([o.x, o.y, o.isTop ? H : 0], b, o.pose, aspect, p);
+      const pr = projectWithBasis([o.x, o.y, o.isTop ? H : 0], basis(o,p), o.aspect, p);
       if (!pr) return 1e9;
       const dx = pr[0] - o.target[0];
       const dy = pr[1] - o.target[1];
-      err += dx * dx + dy * dy;
+      // Huber loss bounds the influence of a misplaced handle.
+      const distance = Math.hypot(dx,dy);
+      err += distance <= .018 ? distance**2 : .018*(2*distance-.018);
     }
     let reg = 0;
     for (const k of Object.keys(regWeights)) {
@@ -309,7 +331,7 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
     let err = 0;
     for (let i = 0; i < obs.length; i++) {
       const o = obs[i];
-      const pr = projectPoint3D([o.x, o.y, o.isTop ? H : 0], b, o.pose, aspect, p);
+      const pr = projectWithBasis([o.x, o.y, o.isTop ? H : 0], basis(o,p), o.aspect, p);
       if (!pr) return 1;
       const dx = pr[0] - o.target[0];
       const dy = pr[1] - o.target[1];
@@ -322,8 +344,10 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
     ? (viewCount === 1 ? ["ox", "oy", "fovScale"] : ["dx", "dy", "dz", "ox", "oy", "fovScale"])
     : (viewCount === 1 ? ["ox", "oy", "fovScale", "dh"] : ["dx", "dy", "dz", "dh", "ox", "oy", "fovScale"]);
 
+  // A single repeated landmark can constrain that corner, not the entire building.
+  const enoughForGlobalFit = new Set(obs.map(o=>o.key)).size >= 3;
   let bestLoss = evalError(params);
-  for (let sweep = 0; sweep < 38; sweep++) {
+  for (let sweep = 0; enoughForGlobalFit && sweep < 38; sweep++) {
     const decay = Math.pow(0.84, sweep);
     // Optimize per-view camera lift first for legacy screenshots without pose.actual
     for (const d of legacyDirs) {
@@ -371,5 +395,94 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
   } else {
     delete params.viewDz;
   }
-  return { params, rmse: Number(evalRmse(params).toFixed(5)), viewCount };
+  const rmse = Number(evalRmse(params).toFixed(5));
+  const groups = new Map();
+  for (const o of obs) {
+    if (!groups.has(o.key)) groups.set(o.key, []);
+    groups.get(o.key).push(o);
+  }
+  const tracks = {};
+  for (const [key, points] of groups) {
+    if (points.length < 2) continue;
+    const {x,y,isTop} = points[0];
+    const prior = [x,y,isTop ? Math.max(2, baseH+params.dh) : 0];
+    const track = triangulate(points, prior, params, basis);
+    if (track) tracks[key] = track;
+  }
+  if (Object.keys(tracks).length) params.tracks = tracks;
+  return { params, rmse, viewCount, observations: obs.length };
+}
+export function viewAspect(view, fallback = 16/9) {
+  const ratio = view?.imageSize?.[0] / view?.imageSize?.[1];
+  return Number.isFinite(ratio) && ratio > 0 ? ratio : fallback;
+}
+
+const cornerKey = (i, top) => (top ? "t" : "b") + i;
+
+// Physical vertex identity is independent of screen distance and camera bearing.
+export function regionCorner(r, j, n) {
+  if ((r.id === "roof" || r.id === "ground") && r.pts.length === n) return cornerKey(j, r.id === "roof");
+  if (r.kind !== "wall" || r.pts.length !== 4 || !Number.isInteger(r.side) || r.side < 0 || r.side >= n) return null;
+  return cornerKey((r.side + Number(j === 1 || j === 2)) % n, j >= 2);
+}
+
+function triangulate(points, prior, p, basis) {
+  const shift = [p.dx,p.dy,p.dz];
+  const rays = points.map(o => {
+    const cam = basis(o,p);
+    const tangent = Math.tan(cam.fovDeg*Math.PI/360)*p.fovScale;
+    const sx = cam.frame ? (o.target[0]-cam.frame.cx)/cam.frame.fx : (o.target[0]-.5-p.ox)*2*tangent*o.aspect;
+    const sy = cam.frame ? (cam.frame.cy-o.target[1])/cam.frame.fy : (.5+p.oy-o.target[1])*2*tangent;
+    const dir = norm(cam.forward.map((v,k) => v+sx*cam.right[k]+sy*cam.up[k]));
+    return {o,cam,dir,origin:cam.C.map((v,k) => v-shift[k])};
+  });
+  // Intersect independent ray pairs. Use a robust consensus in image space.
+  const candidates = [];
+  for (let i=0; i<rays.length; ++i) for (let j=0; j<i; ++j) {
+    const a=rays[i], b=rays[j], cos=dot(a.dir,b.dir);
+    if (Math.abs(cos) > .966) continue; // less than 15 degrees of parallax
+    const delta=b.origin.map((v,k)=>v-a.origin[k]);
+    const t=(dot(delta,a.dir)-cos*dot(delta,b.dir))/(1-cos*cos);
+    const u=t*cos-dot(delta,b.dir);
+    if (t <= 0 || u <= 0) continue;
+    const xyz=a.origin.map((v,k)=>(v+t*a.dir[k]+b.origin[k]+u*b.dir[k])/2);
+    if (Math.hypot(...xyz.map((v,k)=>v-prior[k])) > 5) continue;
+    candidates.push(xyz);
+  }
+  const error = (xyz,{o,cam}) => {
+    const q=projectWithBasis(xyz,cam,o.aspect,p);
+    return q ? Math.hypot((q[0]-o.target[0])*o.aspect,q[1]-o.target[1]) : Infinity;
+  };
+  const loss = xyz => rays.reduce((sum,r)=>sum+Math.min(.02,error(xyz,r))**2,0);
+  let score=loss(prior), best=null;
+  for (const xyz of candidates) {
+    const cost=loss(xyz);
+    if (cost < score) { best=xyz; score=cost; }
+  }
+  if (!best) return null;
+  const inliers=rays.filter(r=>error(best,r)<.012);
+  if (inliers.length <= rays.length/2 || inliers.length < 2 ||
+      !inliers.some(a=>inliers.some(b=>Math.abs(dot(a.dir,b.dir))<=.966))) return null;
+  return {
+    xyz: best.map(x=>+x.toFixed(3)), anchor:prior.slice(0,2),
+    views: inliers.map(r=>r.o.pose.dir),
+    maxError: +Math.max(...inliers.map(r=>error(best,r))).toFixed(5),
+  };
+}
+
+// Undistorted pinhole frames only. Coordinates relative to the campus ENU origin,
+// with absolute altitude in metres. Never infer a camera extrinsic from a GPS fix.
+export function readFrame(data, building, imageSize) {
+  const valid = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+  const {center, right, forward, fx, fy, cx, cy, pts_us, frame_id} = data;
+  if (data.schema !== "unical-frame-v1" || data.building_id !== building.id ||
+      data.width !== imageSize[0] || data.height !== imageSize[1] ||
+      ![center,right,forward].every(valid) || ![fx,fy,cx,cy].every(Number.isFinite) ||
+      fx<=0 || fy<=0 || Math.abs(dot(right,forward))>.001 ||
+      [right,forward].some(v=>Math.abs(dot(v,v)-1)>.001) ||
+      typeof frame_id !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(frame_id) ||
+      (pts_us != null && !Number.isSafeInteger(pts_us))) {
+    throw Error("Controlla edificio, dimensioni, assi e intrinseci del file di posa");
+  }
+  return {center,right,forward,fx:fx/data.width,fy:fy/data.height,cx:cx/data.width,cy:cy/data.height,frame_id,pts_us};
 }
