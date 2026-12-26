@@ -81,3 +81,24 @@ assert.notDeepEqual(roof.pts[1],[0,0]);
 views.NE.regions=[];
 source.generated=true;
 assert.deepEqual(transferAreas(views,"NE"),[]);
+
+const {nearestCorner}=await import("../src/imageCorners.js");
+const gray=new Uint8Array(27*27);
+for(let y=0;y<27;y++)for(let x=17;x<27;x++)gray[y*27+x]=255;
+assert.equal(nearestCorner(gray,27,10),null);
+gray.fill(0,0,10*27);
+const [dx,dy]=nearestCorner(gray,27,10);
+assert.ok(Math.hypot(dx-4,dy+3)<2);
+
+const {matchVideoWalls}=await import("../src/viewEvidence.js");
+const outline={id:"video_42",kind:"custom",pts:[...wall.pts].reverse(),predicted:true};
+const frameView={orbis:{index:42},pose,imageSize:[800,600],regions:[structuredClone(wall),outline]};
+const ambiguous=structuredClone(frameView);
+ambiguous.regions.push({...wall,id:"wall_duplicate"});
+matchVideoWalls(ambiguous);
+assert.equal(ambiguous.regions.length,3);
+matchVideoWalls(frameView);
+assert.equal(frameView.regions.length,1);
+assert.deepEqual(frameView.regions[0].pts,wall.pts);
+assert.equal(frameView.regions[0].videoOutline,"video_42");
+assert.equal(frameView.regions[0].confirmed,false);

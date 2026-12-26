@@ -1,7 +1,9 @@
+import {cornerFinder} from "./imageCorners.js";
+import {openOrbis} from "./orbisVideo.js";
 import "./survey.css";
 import {projectView,rectify,sides,suggestedSide,surfaceColors,toWorld,unrectify} from "./registration.js";
 import {readFrame, regionCorner} from "./projection3d.js";
-import {archiveView, markMeasured, refreshRegions, refit, transferAreas} from "./viewEvidence.js";
+import {archiveView, matchVideoWalls, markMeasured, refreshRegions, refit, transferAreas} from "./viewEvidence.js";
 
 const params = new URLSearchParams(window.location.search);
 const customApi = params.get("api") || "";
@@ -1343,6 +1345,7 @@ async function removePhotos(dir) {
         delete v.imageSize;
         delete v.pose;
         delete v.hiddenRegions;
+        delete v.orbis;
         delete v.unposed;
         delete v.occluded;
         v.confirmed = false;
@@ -1686,6 +1689,7 @@ function syncConfirmBtn() {
     btn.disabled = Boolean(state.annotations.buildings?.[state.selectedId]?.views?.[state.tracerDir]?.occluded);
   }
   byId("align-bar").classList.toggle("hidden", !state.tracerImg);
+  for (const id of ["orbis-open","orbis-empty"]) byId(id).classList.toggle("hidden", !state.localMode);
   byId("tracer-save").classList.toggle("hidden", !state.localMode);
 }
 
@@ -1722,6 +1726,27 @@ function ensurePredictedRegions(b, vrec, img, forceReset = false) {
 }
 
 byId("tracer-save").onclick = () => saveToRepo(false);
+byId("refine-image").onclick = () => {
+  const v = getActiveViewRec();
+  if (!state.tracerImg || !v || v.occluded) return;
+  const snap = cornerFinder(state.tracerImg);
+  const changes = [];
+  try {
+    for (const r of v.regions || []) {
+      if (state.selectedRegionId && r.id!==state.selectedRegionId) continue;
+      const pts = r.pts.map((p,i)=>r.confirmed && (!r.measured || r.measured.includes(i)) ? p : snap(p));
+      if (pts.some((p,i)=>p!==r.pts[i]) && (pts.length!==4 || rectify(pts))) changes.push([r,pts]);
+    }
+  } catch { return toast("Impossibile leggere i pixel di questa immagine"); }
+  if (!changes.length) return toast("Nessun nuovo angolo netto vicino alle proposte");
+  pushUndo();
+  for (const [region,pts] of changes) region.pts=pts;
+  closeTracerMenus();
+  persistLocal();
+  drawTracer();
+  toast("Controlla i punti proposti prima di verificarli. Ctrl+Z per annullare.");
+};
+
 byId("verify-region").onclick = () => {
   const view = getActiveViewRec();
   const region = view?.regions?.find(r => r.id === state.selectedRegionId);
@@ -1758,16 +1783,24 @@ byId("frame-pose").onchange = async e => {
   try {
     if (file.size > 16384) throw Error("File di posa troppo grande");
     const frame = readFrame(JSON.parse(await file.text()),b,[img.naturalWidth,img.naturalHeight]);
+    if (view.orbis && frame.pts_us !== view.orbis.pts_us) throw Error("Il PTS non corrisponde al frame OrbisCam");
     if (state.tracerImg !== img || !state.tracerOpen) return;
     const record = ensureBuildingRecord(b.id);
     archiveView(record,state.tracerDir);
     undoStack.length = 0;
     syncUndoBtn();
+    for (const r of view.regions || []) {
+      if (!r.videoOutline || r.confirmed) continue;
+      Object.assign(r,{id:r.videoOutline,kind:"custom"});
+      delete r.side;
+      delete r.videoOutline;
+    }
     view.pose = {frame,dir:state.tracerDir};
     view.unposed = false;
     view.confirmed = false;
     refit(b,record);
     ensurePredictedRegions(b,view,img);
+    matchVideoWalls(view);
     closeTracerMenus();
     persistLocal();
     alignmentStatus();
@@ -2095,6 +2128,7 @@ function current(id, dir) {
 async function loadTracerImg(id, dir, rel) {
   try {
     const img = new Image();
+    img.crossOrigin = "anonymous";
     img.src = rel.startsWith("local:") ? await asUrl(await localImage(rel)) :
       `${state.apiBase}/api/photo/${encodeURIComponent(rel)}?t=${Date.now()}`;
     await img.decode();
@@ -2186,13 +2220,47 @@ disconnectCaptureBtn?.addEventListener("click", () => {
   toast("Condivisione scheda terminata");
 });
 
-async function saveCapturedBlob(id, dir, pose, file, source) {
+byId("orbis-empty").onclick = byId("orbis-open").onclick = () => {
+  closeTracerMenus();
+  const id = state.selectedId, from = state.tracerDir;
+  const b = getBuilding(id), record = ensureBuildingRecord(id);
+  const v = record.views[from];
+  const area = !v?.occluded && (v?.regions?.find(r=>r.id===state.selectedRegionId) ||
+    (v?.regions?.length===1 ? v.regions[0] : null));
+  const free = dir => {
+    const view = record.views[dir];
+    return !viewPhotoRel(id,dir) && !view?.confirmed && !view?.registration &&
+      !view?.regions?.length && !view?.lines?.length && !view?.doors?.length && !view?.windows?.length;
+  };
+  const dirs = [from,...COMPASS.map(c=>c.dir).filter(d=>d!==from)].filter(free);
+  openOrbis({api:state.apiBase,dirs,source:v?.orbis,area,
+    async save(dir,session,frame,seed) {
+      if (!current(id,from) || !free(dir)) throw Error("La vista è cambiata. Riapri Video OrbisCam.");
+      if (Object.values(record.views).some(other=>other?.orbis?.session===session && other.orbis.pts_us===frame.pts_us))
+        throw Error("Questo fotogramma è già presente.");
+      const pose = computePose(b,dir,COMPASS.find(c=>c.dir===dir).heading,currentPoseOptions());
+      const blob = await (await fetch(frame.image)).blob();
+      const orbis = {session,index:frame.index,pts_us:frame.pts_us,
+        ...(seed ? {from,seed:seed.id,sourcePts:v.orbis.pts_us,support:frame.support} : {})};
+      const regions = frame.polygons.map((pts,i)=>({
+        id:"video_"+session+"_"+frame.index+"_"+i, kind:"custom",pts,
+        label:seed?.label || "Contorno "+(i+1), predicted:true,confirmed:false,
+        ...(seed ? {originId:seed.originId || seed.id, sourceDir:from} : {})
+      }));
+      await saveCapturedBlob(id,dir,pose,blob,"orbis",{orbis,regions});
+      openTracer(b,pose);
+      await saveToRepo(true);
+    }
+  });
+};
+
+async function saveCapturedBlob(id, dir, pose, file, source, extra = {}) {
   const url = await asUrl(file);
   let path = `local:${id}_${dir}`;
   if (state.localMode) {
     const r = await fetch(`${state.apiBase}/api/upload-building-view`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ building_id: id, dir, ...pose, data_url: url }),
+      body: JSON.stringify({ building_id: id, dir, ...pose, only_empty:source==="orbis", data_url: url }),
     });
     if (!r.ok) throw Error("Caricamento non riuscito");
     path = (await r.json()).path;
@@ -2205,7 +2273,7 @@ async function saveCapturedBlob(id, dir, pose, file, source) {
   const planned = {...pose,dir};
   delete planned.actual;
   delete planned.frame;
-  record.views[dir] = {photo:path,source,pose:planned,unposed:source==="file",lines:[],doors:[],windows:[]};
+  record.views[dir] = {photo:path,source,pose:planned,unposed:source==="file" || source==="orbis",lines:[],doors:[],windows:[],...extra};
   refit(getBuilding(id),record);
   persistLocal();
 }
@@ -3602,7 +3670,7 @@ triageEls.uploadInput?.addEventListener("change", async (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (document.querySelector("#preview").open) return;
+  if (document.querySelector("#preview").open || byId("orbis").open) return;
   const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
   if (triage.open) {
     if (e.key === "Escape") return closeTriage();

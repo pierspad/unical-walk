@@ -1790,3 +1790,18 @@ body:has(#tracer-view:not(.hidden)) > .topbar { display:none; }
   min-width: 112px;
   max-width: 165px;
 }
+
+#orbis {
+  margin:auto; width:min(940px,95vw); max-height:94dvh; padding:18px;
+  color:white; background:#151c26; border:1px solid var(--border); border-radius:14px;
+}
+#orbis::backdrop {background:#030609dc}
+#orbis :is(header,footer,.orbis-controls) {display:flex; align-items:center; flex-wrap:wrap; gap:10px}
+#orbis :is(header,footer) {justify-content:space-between}
+#orbis :is(p,.orbis-controls) {margin:12px 0; font-size:.85rem}
+#orbis select {max-width: min(280px,80vw)}
+#orbis input {width:90px}
+#orbis canvas {max-width:100%; max-height:55dvh; display:block; margin:10px auto}
+#orbis canvas[hidden] {display:none}
+
+#orbis #orbis-scrub {width:100%; accent-color:#34c38f}

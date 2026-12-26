@@ -32,6 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import build_survey_data  # noqa: E402
 import fetch_region  # noqa: E402
+import orbis_video  # noqa: E402
 
 PRIVATE_PAGE = ROOT / "docs" / "privato" / "piano.html"
 DIST_DIR = ROOT / "web" / "dist"
@@ -787,6 +788,22 @@ class SurveyHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "invalid json"}, status=400)
             return
 
+        if route == "/api/orbis-video":
+            if self.headers.get_content_type() != "application/json":
+                self._send_json({"error": "Richiesto JSON"}, status=400)
+                return
+            try:
+                result = orbis_video.request(body)
+            except ImportError:
+                self._send_json({"error": "Installa OpenCV e NumPy per analizzare i video"}, status=503)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            except Exception:
+                self._send_json({"error": "Controlla video e CSV della sessione OrbisCam"}, status=400)
+            else:
+                self._send_json(result)
+            return
+
         if route == "/api/annotations":
             clean_body = _normalize_annotations(body)
             ANNOTATIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -960,6 +977,9 @@ class SurveyHandler(BaseHTTPRequestHandler):
 
             target_dir = PRIV_BUILDINGS_DIR / bid
             target_dir.mkdir(parents=True, exist_ok=True)
+            if body.get("only_empty") and any(target_dir.glob(f"{bid}_{direction}_*")):
+                self._send_json({"error": "Vista già occupata"}, status=409)
+                return
             filename = f"{bid}_{direction}_h{heading}_t{tilt}{ext}"
             out_path = target_dir / filename
             temp = out_path.with_suffix(".tmp")

@@ -375,6 +375,7 @@
                 <span>Carica foto da file</span>
               </label>
               <input id="tracer-file-input" type="file" accept="image/*" hidden />
+              <button id="orbis-open" type="button" class="icon-btn full hidden">Video OrbisCam</button>
               <label class="icon-btn full" for="frame-pose">Importa posa foto o frame · JSON</label>
               <input id="frame-pose" type="file" accept=".json" hidden />
               <button id="remove-view" class="icon-btn danger full hidden" type="button">
@@ -434,6 +435,7 @@
             </div>
             <button id="register" class="icon-btn full" type="button" title="Segna manualmente i 4 angoli di una parete verticale">Calibra muro manuale</button>
             <button id="transfer-areas" class="icon-btn full" type="button">Riprendi aree da altre foto del muro</button>
+            <button id="refine-image" class="icon-btn full" type="button">Affina angoli sulla foto</button>
             <button id="verify-region" class="icon-btn full" type="button">Verifica tutti gli angoli dell’area selezionata</button>
             <button id="reset-predictions" class="icon-btn full" type="button" title="Rigenera Tetto e Pareti predette dal modello 3D">Ricalcola predizioni 3D</button>
             <div class="menu-sep"></div>
@@ -461,6 +463,22 @@
           <label id="count-wrap">Gradini <input id="steps" type="number" min="1" max="100" placeholder="Auto"></label>
         </div>
       </div>
+      <dialog id="orbis">
+        <header><h3>Video OrbisCam</h3><button class="icon-btn" id="orbis-close">Chiudi</button></header>
+        <div class="orbis-controls">
+          <select id="orbis-session" aria-label="Sessione OrbisCam"></select>
+          <label>Da <input type="number" id="orbis-start" value="0" min="0" step="any" required> s</label>
+          <button class="icon-btn" id="orbis-find">Trova vista nitida</button>
+          <button class="icon-btn primary" id="orbis-follow">Segui area selezionata</button>
+        </div>
+        <input type="range" id="orbis-scrub" min="0" value="0" step=".1" aria-label="Punto di partenza del video">
+        <p id="orbis-info" role="status"></p>
+        <canvas id="orbis-preview" hidden></canvas>
+        <footer>
+          <label>Vista libera <select id="orbis-dir"></select></label>
+          <button class="icon-btn primary" disabled id="orbis-save">Usa fotogramma</button>
+        </footer>
+      </dialog>
       <dialog id="preview">
         <form method="dialog">
           <h3 id="preview-title"></h3>
@@ -485,6 +503,7 @@
             <button id="tracer-empty-capture" class="icon-btn" type="button">
               <span>Solo questa vista</span>
             </button>
+            <button type="button" id="orbis-empty" class="icon-btn hidden">Video OrbisCam</button>
             <a id="tracer-empty-earth" class="icon-btn" href="#" target="unical_earth_capture">
               <svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
               <span>Apri Earth</span>

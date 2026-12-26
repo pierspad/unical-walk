@@ -10,14 +10,14 @@ export function markMeasured(region, index) {
 
 export function refreshRegions(building, view, dir, params) {
   if (!view.pose || view.occluded) return;
-  const kept = (view.regions || []).filter(r => r.confirmed || r.kind === "custom" || r.renamed);
+  const kept = (view.regions || []).filter(r => r.confirmed || r.kind === "custom" || r.renamed || r.videoOutline);
   const ids = new Set([...kept.map(r=>r.id), ...(view.hiddenRegions || [])]);
   const suggestions = view.unposed ? [] : predictBuildingSurfaces(building, {...view.pose,dir}, viewAspect(view), params);
   if (!view.confirmed) {
     const byId = new Map(suggestions.map(r=>[r.id,r]));
     for (const r of kept) {
       const next = byId.get(r.id);
-      if (!next || next.pts.length !== r.pts.length || (r.confirmed && !r.measured)) continue;
+      if (r.videoOutline || !next || next.pts.length !== r.pts.length || (r.confirmed && !r.measured)) continue;
       r.pts = r.pts.map((pt,i)=>r.measured?.includes(i) ? pt : next.pts[i]);
     }
   }
@@ -80,4 +80,37 @@ export function transferAreas(views, targetDir) {
     }
   }
   return result;
+}
+
+// Match an unreviewed video contour to one projected wall. Try all start
+// vertices and both windings. Never assign a measured polygon automatically.
+export function matchVideoWalls(view) {
+  if (!view.orbis || !view.pose?.frame || view.unposed || view.occluded) return;
+  const aspect = viewAspect(view);
+  const distance = (a,b)=>Math.hypot((a[0]-b[0])*aspect,a[1]-b[1]);
+  const walls = view.regions.filter(r=>r.kind==="wall" && r.predicted && !r.confirmed && !r.videoOutline);
+  const proposals = [];
+  for (const outline of view.regions) {
+    if (outline.kind!=="custom" || !outline.id.startsWith("video_") ||
+        outline.confirmed || outline.pts.length!==4 || !outline.predicted) continue;
+    const matches = [];
+    for (const wall of walls) {
+      const shortest = Math.min(...wall.pts.map((p,i)=>distance(p,wall.pts[(i+1)%4])));
+      for (let start=0; start<4; start++) for (const step of [1,-1]) {
+        const pts = wall.pts.map((_,i)=>outline.pts[(start+i*step+4)%4]);
+        const error = Math.max(...pts.map((p,i)=>distance(p,wall.pts[i])));
+        if (error < Math.min(.035, shortest*.2)) matches.push({wall,outline,pts});
+      }
+    }
+    if (matches.length===1) proposals.push(matches[0]);
+  }
+  for (const {wall,outline,pts} of proposals) {
+    if (proposals.filter(p=>p.wall===wall).length!==1) continue;
+    Object.assign(wall,{pts,videoOutline:outline.id,originId:outline.originId,sourceDir:outline.sourceDir});
+    view.regions.splice(view.regions.indexOf(outline),1);
+    if (view.registration?.generated && view.registration.side===wall.side &&
+        view.registration.status!=="checked" && !view.lines?.length && !view.windows?.length && !view.doors?.length) {
+      view.registration.corners=pts.map(p=>[...p]);
+    }
+  }
 }

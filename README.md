@@ -46,7 +46,7 @@ Controlli: **`[1]`** Omino · **`[2]`** Auto · **`[3]`** Orbita libera · **`M`
 | **Replicare ovunque** | [docs/REPLICATE_ANYWHERE.md](docs/REPLICATE_ANYWHERE.md) — checklist passo-passo Umano + LLM |
 | **Pipeline fotogrammetrica** | [pipeline/README.md](pipeline/README.md) · [docs/PHOTOGRAMMETRY_PIPELINE_PLAN.md](docs/PHOTOGRAMMETRY_PIPELINE_PLAN.md) |
 | **Portare UniCal su Unity** | [Da zero alla scena, passo per passo](docs/UNITY_PASSO_PASSO.md) · ZIP, glTFast, collider, alberi e aggiornamenti |
-| **Angoli, forme e video** | [Misure tra più viste](docs/MISURE_MULTIVISTA.md) · come collegare foto e fotogrammi senza confondere stime e misure |
+| **Angoli, forme e video** | [Misure tra più viste](docs/MISURE_MULTIVISTA.md) · [Segui una facciata nei video OrbisCam](docs/MISURE_MULTIVISTA.md#parto-da-un-video-orbiscam) |
 | **Architettura & Unity/VR** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/UNITY_VR_GUIDE.md](docs/UNITY_VR_GUIDE.md) |
 
 ## Credits

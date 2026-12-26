@@ -19,7 +19,27 @@ Puoi già usarla anche se non conosci la posizione precisa della fotocamera. Car
 
 Con **Opzioni → Riprendi aree da altre foto del muro** ottieni una proposta da controllare. Funziona per poligoni sul piano della parete. Un balcone che sporge, una scala davanti al muro o un albero cambiano posizione rispetto alla facciata quando ti sposti. Evita di trasferirli così. Le copie non diventano a loro volta sorgenti.
 
+## Parto da un video OrbisCam
+
+Se hai ripreso la facciata del 30A mentre camminavi, prova così. Ti basta indicare una volta quale parte del muro ti interessa.
+
+1. Porta le registrazioni sul computer. Con lo Xiaomi collegato e i due repository uno di fianco all’altro, da `unical-walk` esegui `bash ../orbiscam/scripts/pull_sessions.sh`. Se le hai già copiate, controlla di avere `data/captures/<sessione>/video.mp4`, `video_pts.csv` e `session_meta.json`. Lascia anche `gyro.csv` se c’è.
+2. Avvia `./0_start.sh` e apri lo Studio locale. Se era già in esecuzione prima dell’aggiornamento riavvialo, perché l’analisi gira nel server Python. Serve OpenCV con FFmpeg e NumPy. Per controllare l’ambiente puoi usare `.venv/bin/python -c "import cv2, numpy"`.
+3. Scegli il cubo e una direzione libera. Apri **Video OrbisCam**, scegli il giro e sposta il cursore nel tratto che ti interessa. In alternativa scrivi i secondi e premi **Trova vista nitida**. Lo Studio confronta i successivi 1,2 secondi dando la precedenza ai frame nitidi e a quelli in cui il telefono ruota meno.
+4. Guarda l’anteprima. Le linee verdi sono quadrilateri individuati nell’immagine. Possono essere una finestra, un cartello o la parete intera. Controlla la direzione e premi **Usa fotogramma**. Se manca il contorno che ti interessa usa **+ Area**, fai clic sugli angoli e premi Invio. Non serve tracciare il resto dell’edificio.
+5. Con **Sposta** seleziona il contorno da seguire. Se c’è una sola area viene scelta automaticamente. Apri **⋯ → Video OrbisCam → Segui area selezionata**. Lo Studio segue i dettagli interni per un massimo di sei secondi, cerca un’inquadratura diversa e disegna la forma prevista sopra la foto.
+6. Se la proposta torna, scegli un’altra direzione libera e salva. La direzione dipende dal punto da cui hai ripreso il cubo. Due passi di lato possono lasciare la camera sullo stesso lato del palazzo. In quel caso evita di assegnare una direzione diversa solo per riempire la galleria. Puoi chiudere l’anteprima senza scrivere nulla.
+7. Nella nuova vista verifica gli angoli prima di continuare il tracciamento. Con **Opzioni → Affina angoli sulla foto** puoi avvicinare i punti ancora da verificare agli incroci tra bordi visibili, anche sulle foto normali. Seleziona un’area per limitare la ricerca a quella. Per annullare premi Ctrl+Z.
+
+### Quando conviene riprovare
+
+Se la parete è liscia, passa un autobus o ti giri di scatto, il tracciamento può fermarsi. Prova a includere più finestre sullo stesso muro. Una forma che abbraccia due facciate ad angolo è meglio dividerla. Lo Studio controlla il movimento dei dettagli in entrambi i versi e confronta il risultato anche con l’immagine di partenza. Scarta le viste troppo simili e le proposte che escono dalla foto.
+
+Il video resta in locale. Le immagini dello Studio hanno il lato lungo di massimo 1.440 pixel e rispettano la rotazione dell’MP4. In `orbis` restano un identificativo della sessione, indice e PTS. Per i trasferimenti trovi anche l’area di partenza, il tempo originale e il numero di punti coerenti. I contorni sono suggerimenti 2D. Il giroscopio aiuta a scegliere l’istante, da solo non dà la posizione metrica del muro.
+
 ## Come collego un frame di OrbisCam al modello 3D?
+
+Per un frame estratto nello Studio usa le dimensioni dell’immagine salvata e gli intrinseci adattati alla rotazione e alla scala. Il campo `pts_us` deve coincidere con quello di `orbis`. Quando importi la posa, lo Studio prova ad associare ogni quadrilatero video ancora da verificare a una sola parete proiettata. Se la corrispondenza è ambigua, le forme restano separate. Verifica gli angoli della parete e conferma la vista prima di usarli per la triangolazione.
 
 Per ogni immagine conserva l’originale e un identificativo stabile. Nel video prendi il tempo di presentazione da `video_pts.csv` in microsecondi. I risultati Camera2 in `frame_timestamps.csv` possono includere scatti che l’encoder non ha scritto. Usa i tempi, evita di accoppiare i due file per numero di riga.
 
