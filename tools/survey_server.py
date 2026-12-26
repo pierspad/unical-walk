@@ -65,6 +65,70 @@ def _clean_id(raw: str) -> str:
     return SAFE_ID_RE.sub("_", str(raw or "").strip()).strip("_") or "building"
 
 
+def _normalize_annotations(body: dict) -> dict:
+    """Strip local-only photo paths, drop empty placeholders, and sort keys deterministically for GitHub."""
+    out = dict(body)
+    out["version"] = body.get("version") or "2.0.0"
+    out["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+    raw_bldgs = body.get("buildings") if isinstance(body.get("buildings"), dict) else {}
+    clean_bldgs: dict[str, dict] = {}
+    for bid in sorted(raw_bldgs.keys()):
+        bann = raw_bldgs[bid]
+        if not isinstance(bann, dict):
+            continue
+        raw_views = bann.get("views") if isinstance(bann.get("views"), dict) else {}
+        clean_views: dict[str, dict] = {}
+        ordered_dirs = [d for d in DIR_NAMES if d in raw_views] + sorted(
+            d for d in raw_views.keys() if d not in DIR_NAMES
+        )
+        for d in ordered_dirs:
+            v = raw_views[d]
+            if not isinstance(v, dict):
+                continue
+            v_clean = {k: val for k, val in v.items() if k != "photo"}
+            has_data = bool(
+                v_clean.get("lines")
+                or v_clean.get("doors")
+                or v_clean.get("windows")
+                or v_clean.get("regions")
+                or v_clean.get("registration")
+                or v_clean.get("confirmed")
+                or v_clean.get("occluded")
+                or (v_clean.get("pose") or {}).get("actual")
+            )
+            if has_data:
+                clean_views[d] = v_clean
+
+        has_meta = bool(
+            clean_views
+            or (bann.get("notes") or "").strip()
+            or bann.get("levels") is not None
+            or bann.get("levels_verified")
+            or bann.get("height_override_m") is not None
+            or bann.get("ignore_lidar")
+            or bann.get("archetype")
+            or bann.get("model3d")
+        )
+        if not has_meta:
+            continue
+        entry = {k: val for k, val in bann.items() if k != "views"}
+        entry["views"] = clean_views
+        clean_bldgs[bid] = entry
+    out["buildings"] = clean_bldgs
+
+    if isinstance(body.get("shapes"), list):
+        out["shapes"] = [
+            {k: val for k, val in s.items() if k != "photo"} if isinstance(s, dict) else s
+            for s in body["shapes"]
+        ]
+    if isinstance(body.get("surfaces"), list):
+        out["surfaces"] = body["surfaces"]
+    if isinstance(body.get("map_markers"), list):
+        out["map_markers"] = body["map_markers"]
+    return out
+
+
 MAP_PHOTOS_DIR = ROOT / "reference" / "photos" / "open_mapillary"
 MAP_META_PATH = MAP_PHOTOS_DIR / "metadata.json"
 DIR_NAMES = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
@@ -720,14 +784,14 @@ class SurveyHandler(BaseHTTPRequestHandler):
             return
 
         if route == "/api/annotations":
-            body["updated_at"] = datetime.now(timezone.utc).isoformat()
+            clean_body = _normalize_annotations(body)
             ANNOTATIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
-            ANNOTATIONS_PATH.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+            ANNOTATIONS_PATH.write_text(json.dumps(clean_body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             build_survey_data.main()
-            b_count = len(body.get("buildings", {}))
+            b_count = len(clean_body.get("buildings", {}))
             l_count = sum(
-                len(v.get("lines", [])) + len(v.get("doors", []))
-                for b in body.get("buildings", {}).values()
+                len(v.get("lines", [])) + len(v.get("doors", [])) + len(v.get("windows", []))
+                for b in clean_body.get("buildings", {}).values()
                 for v in (b.get("views") or {}).values()
             )
             self._send_json({

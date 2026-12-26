@@ -123,6 +123,10 @@
           <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
           <span>LiDAR</span>
         </button>
+        <button class="layer-btn active" data-layer="parking" type="button" title="Parcheggi e piazze cliccabili">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.5 16V8h3.5a2.5 2.5 0 0 1 0 5H9.5"/></svg>
+          <span>Parcheggi</span>
+        </button>
         <button class="layer-btn active" data-layer="roads" type="button" title="Strade">
           <svg viewBox="0 0 24 24"><path d="M4 20L9 4M20 20L15 4M12 6v3M12 12v3M12 18v2"/></svg>
           <span>Strade</span>
@@ -172,6 +176,7 @@
           <div>
             <h2 id="b-name">Edificio</h2>
             <div id="b-dept" class="dept-pill hidden"></div>
+            <button id="b-host-btn" class="icon-btn compact-btn hidden" type="button" style="margin-top:6px"></button>
           </div>
           <button id="drawer-close" class="sq-btn sm" type="button" title="Chiudi">
             <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -218,6 +223,7 @@
             <span class="sec-label">Dettagli</span>
             <span id="b-lidar-badge" class="status-tag hidden">LiDAR</span>
           </div>
+          <div id="b-details-fields">
           <label class="field-wrap">
             <span>Tipologia</span>
             <select id="b-archetype" class="field-input">
@@ -254,6 +260,7 @@
               <input id="b-ignore-lidar" type="checkbox" />
               <span>Ignora LiDAR</span>
             </label>
+          </div>
           </div>
           <label class="field-wrap">
             <span>Nota</span>
@@ -332,6 +339,31 @@
                 <input type="checkbox" id="delay" checked>
                 <span>Attesa 2 s tra le viste</span>
               </label>
+              <div class="menu-framing">
+                <label class="menu-field">
+                  <span>Inclinazione</span>
+                  <select id="capture-tilt" class="field-input">
+                    <option value="">Auto (anti-ostacoli)</option>
+                    <option value="60">60° Obliquo</option>
+                    <option value="45">45° Medio</option>
+                    <option value="30">30° Alto</option>
+                    <option value="18">18° Quasi dall'alto</option>
+                  </select>
+                </label>
+                <label class="menu-field">
+                  <span>Distanza</span>
+                  <select id="capture-dist" class="field-input">
+                    <option value="">Auto</option>
+                    <option value="60">60 m</option>
+                    <option value="90">90 m</option>
+                    <option value="130">130 m</option>
+                    <option value="180">180 m</option>
+                  </select>
+                </label>
+              </div>
+              <button id="toggle-occluded" class="icon-btn full" type="button" title="Esclude questa angolazione dal solver e dalla conferma progressiva">
+                <span>Segna vista coperta / Salta</span>
+              </button>
               <div class="menu-sep"></div>
               <a id="tracer-earth-link" class="icon-btn full" href="#" target="unical_earth_capture">
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>

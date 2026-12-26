@@ -249,19 +249,74 @@ def build_campus_map_json() -> dict:
             "surface": r.get("surface"), "sidewalk": r.get("sidewalk"),
         })
 
-    # ALL real OSM areas (parking, green, plaza, water)
+    # Helper to convert lat/lon -> ENU (x East, y North)
+    cos_l0 = math.cos(math.radians(lat0))
+
+    def _to_enu(la: float, lo: float) -> tuple[float, float]:
+        return (
+            math.radians(lo - lon0) * EARTH_R * cos_l0,
+            math.radians(la - lat0) * EARTH_R,
+        )
+
+    def _nearest_bldg(la: float, lo: float) -> tuple[dict | None, float]:
+        best_b = None
+        best_d = 1e9
+        vx, vy = _to_enu(la, lo)
+        for b in buildings_out:
+            bx, by = _to_enu(b["lat"], b["lon"])
+            d = math.hypot(vx - bx, vy - by)
+            if d < best_d:
+                best_d = d
+                best_b = b
+        return best_b, best_d
+
+    # ALL real OSM areas (parking & plaza are clickable/traceable entities!)
     areas_out: list[dict] = []
-    for a in load_json(AREAS_PATH, []):
+    for idx, a in enumerate(load_json(AREAS_PATH, [])):
         poly = a.get("polygon") or []
         if len(poly) < 3:
             continue
+        kind = a.get("kind", "green")
+        step = 1 if len(poly) <= 24 else max(1, math.ceil(len(poly) / 24))
+        dec = [[round(float(p[0]), 2), round(float(p[1]), 2)] for p in poly[::step]]
+        if len(dec) < 3:
+            continue
         ring = []
-        step = 1 if len(poly) <= 28 else max(1, len(poly) // 24)
-        for p in poly[::step]:
+        for p in dec:
             la, lo = _to_latlon(float(p[0]), float(p[1]), lat0, lon0)
-            ring.append([round(lo, 5), round(la, 5)])
-        if len(ring) >= 3:
-            areas_out.append({"kind": a.get("kind", "green"), "ring": ring})
+            ring.append([round(lo, 6), round(la, 6)])
+
+        if kind in ("parking", "plaza"):
+            cx = sum(p[0] for p in dec) / len(dec)
+            cy = sum(p[1] for p in dec) / len(dec)
+            clat, clon = _to_latlon(cx, cy, lat0, lon0)
+            radius_m = max(math.hypot(p[0] - cx, p[1] - cy) for p in dec)
+            area_m2 = float(a.get("area_m2") or 0.0)
+            if area_m2 <= 0:
+                area_m2 = abs(sum(x * v - y * u for (x, y), (u, v) in zip(dec, dec[1:] + dec[:1]))) * 0.5
+            ground_m = round(float(a.get("avg_z", 18.0)), 2)
+            raw_name = str(a.get("name") or "").strip()
+            if not raw_name:
+                nb, _ = _nearest_bldg(clat, clon)
+                prefix = "Piazza" if kind == "plaza" else "Parcheggio"
+                raw_name = f"{prefix} presso {nb['name']}" if nb else f"{prefix} {idx + 1}"
+            areas_out.append({
+                "id": str(a.get("id") or f"{kind}_{idx}"),
+                "name": raw_name,
+                "kind": kind,
+                "entity_type": kind,
+                "lat": round(clat, 6),
+                "lon": round(clon, 6),
+                "ground_m": ground_m,
+                "ground_asl_m": round(ref_elev + ground_m, 1),
+                "height_m": 0.2,
+                "radius_m": round(radius_m, 1),
+                "area_m2": round(area_m2, 1),
+                "footprint_m": dec,
+                "ring": ring,
+            })
+        else:
+            areas_out.append({"kind": kind, "ring": ring})
 
     # ALL real OSM benches
     benches_out = [
@@ -272,18 +327,48 @@ def build_campus_map_json() -> dict:
     # ALL real OSM named venues + notable named buildings (cafés, mensas, libraries, offices, etc.)
     venues_out: list[dict] = []
     seen_names: set[str] = set()
+
+    def _make_venue(vid: str, nm: str, kind: str, vlat: float, vlon: float) -> dict:
+        traceable = kind != "motorway_junction"
+        vx, vy = _to_enu(vlat, vlon)
+        nb, dist = _nearest_bldg(vlat, vlon)
+        host = nb if (nb and dist <= float(nb.get("radius_m") or 20) + 6.0) else None
+        ground_asl = (host or nb or {}).get("ground_asl_m") if (host or nb) else round(ref_elev + 18.0, 1)
+        if ground_asl is None:
+            ground_asl = round(ref_elev + 18.0, 1)
+        ground_m = round(float((host or nb or {}).get("ground_m") or 18.0), 2)
+        hs = 6.0  # 12x12m reference box for framing/projection
+        rec = {
+            "id": vid,
+            "name": nm,
+            "kind": kind,
+            "entity_type": "venue",
+            "traceable": traceable,
+            "lat": round(vlat, 6),
+            "lon": round(vlon, 6),
+            "ground_m": ground_m,
+            "ground_asl_m": ground_asl,
+            "height_m": 6.0,
+            "radius_m": 14.0,
+            "area_m2": 144.0,
+            "footprint_m": [
+                [round(vx - hs, 2), round(vy - hs, 2)],
+                [round(vx + hs, 2), round(vy - hs, 2)],
+                [round(vx + hs, 2), round(vy + hs, 2)],
+                [round(vx - hs, 2), round(vy + hs, 2)],
+            ],
+        }
+        if host:
+            rec["building_id"] = host["id"]
+            rec["building_name"] = host["name"]
+        return rec
+
     for v in load_json(VENUES_PATH, []):
         nm = str(v.get("name", "")).strip()
         if not nm or v.get("kind") in ("platform", "stop_position"):
             continue
         seen_names.add(nm.lower())
-        venues_out.append({
-            "id": v["id"],
-            "name": nm,
-            "kind": v.get("kind", "place"),
-            "lat": round(float(v["lat"]), 6),
-            "lon": round(float(v["lon"]), 6),
-        })
+        venues_out.append(_make_venue(v["id"], nm, v.get("kind", "place"), float(v["lat"]), float(v["lon"])))
     for b in buildings_out:
         nm = str(b.get("name", "")).strip()
         nm_lc = nm.lower()
@@ -291,13 +376,7 @@ def build_campus_map_json() -> dict:
             continue
         if any(k in nm_lc for k in ("caf", "bar", "mensa", "ristor", "biblioteca", "aula ", "teatro", "centro sanitario", "farmacia", "residenza", "autolinee", "anfiteatro", "polifunzionale")):
             seen_names.add(nm_lc)
-            venues_out.append({
-                "id": b["id"],
-                "name": nm,
-                "kind": "building",
-                "lat": b["lat"],
-                "lon": b["lon"],
-            })
+            venues_out.append(_make_venue(b["id"], nm, "building", float(b["lat"]), float(b["lon"])))
 
     conflicts = []
     gj = load_json(GEOJSON_PATH, None)

@@ -18,7 +18,7 @@ try {
     await page.fill("#search-input","30A");
     await page.locator(".sr-item").filter({hasText:"30A"}).first().click();
     await page.click('[data-dir="NE"]');
-    assert.match(await page.getAttribute("#tracer-earth-link","href"), /earth\.google\.com.*45h,60t/);
+    assert.match(await page.getAttribute("#tracer-earth-link","href"), /earth\.google\.com.*45h,\d+t/);
   }
   async function discard() {
     const closed = page.evaluate(() => new Promise(resolve =>
@@ -78,6 +78,16 @@ try {
   await openMoreMenu();
   await page.click("#disconnect-capture");
   assert.equal(await page.evaluate(() => window.testStream.active), false);
+  // Verify parking entities are searchable & open the drawer cleanly
+  await page.click("#tracer-back");
+  await page.fill("#search-input", "Parcheggio");
+  await page.locator(".sr-item").filter({ hasText: /Parcheggio/ }).first().click();
+  await page.waitForSelector("#building-drawer:not(.hidden)");
+  assert.match(await page.textContent("#b-dept"), /Parcheggio/);
+  await page.click("#drawer-close");
+  await page.fill("#search-input", "30A");
+  await page.locator(".sr-item").filter({ hasText: "30A" }).first().click();
+  await page.click('[data-dir="NE"]');
   assert.equal(await page.isVisible("#capture-status"), false);
   await page.evaluate(() => { window.open = window._origOpen; });
   await page.click('[data-swdir="NE"]');

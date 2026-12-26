@@ -32,7 +32,7 @@ const state = {
   annotations: { version: "2.0.0", buildings: {}, shapes: [], map_markers: [] },
   localViews: {},
   mode: "buildings", // 'buildings' | 'area'
-  layers: { lidar: false, trees: true, roads: true, footways: true, venues: true, benches: true },
+  layers: { lidar: false, parking: true, trees: true, roads: true, footways: true, venues: true, benches: true },
   selectedId: null,
   hoveredId: null,
   view: { cx: 16.226, cy: 39.3612, scale: 62000 },
@@ -86,6 +86,8 @@ const els = {
   drawerFooter: document.querySelector("#drawer-footer"),
   bName: document.querySelector("#b-name"),
   bDept: document.querySelector("#b-dept"),
+  bHostBtn: document.querySelector("#b-host-btn"),
+  bDetailsFields: document.querySelector("#b-details-fields"),
   bCoords: document.querySelector("#b-coords"),
   bShare3d: document.querySelector("#b-share-3d"),
   bShareOsm: document.querySelector("#b-share-osm"),
@@ -128,14 +130,39 @@ function toast(msg, ms = 2400) {
   toast._t = setTimeout(() => els.toast.classList.add("hidden"), ms);
 }
 
+function getEntity(id) {
+  if (!id || !state.mapData) return null;
+  return (
+    state.mapData.buildings?.find((b) => b.id === id) ||
+    state.mapData.areas?.find((a) => a.id === id) ||
+    state.mapData.venues?.find((v) => v.id === id && v.traceable !== false) ||
+    null
+  );
+}
+
 function getBuilding(id) {
-  return state.mapData?.buildings?.find((b) => b.id === id) || null;
+  return getEntity(id);
+}
+
+function currentPoseOptions() {
+  const tiltRaw = document.querySelector("#capture-tilt")?.value ?? "";
+  const distRaw = document.querySelector("#capture-dist")?.value ?? "";
+  return {
+    buildings: state.mapData?.buildings || null,
+    tilt_deg: tiltRaw === "" ? null : Number(tiltRaw),
+    dist_m: distRaw === "" ? null : Number(distRaw),
+  };
 }
 
 function ensureBuildingRecord(id) {
   if (!state.annotations.buildings) state.annotations.buildings = {};
   if (!state.annotations.buildings[id]) {
     state.annotations.buildings[id] = { views: {}, levels: null, notes: "" };
+  }
+  const ent = getEntity(id);
+  if (ent) {
+    if (!state.annotations.buildings[id].name && ent.name) state.annotations.buildings[id].name = ent.name;
+    if (!state.annotations.buildings[id].entity_type) state.annotations.buildings[id].entity_type = ent.entity_type || "building";
   }
   if (!state.annotations.buildings[id].views) state.annotations.buildings[id].views = {};
   return state.annotations.buildings[id];
@@ -149,6 +176,7 @@ function viewState(id, dir) {
   const v = state.annotations.buildings?.[id]?.views?.[dir];
   const hasPhoto = Boolean(viewPhotoRel(id, dir));
   const linesN = (v?.lines?.length || 0) + (v?.doors?.length || 0) + (v?.windows?.length || 0);
+  if (v?.occluded) return { cls: "occluded", linesN, hasPhoto, occluded: true };
   const hasConfirmedRegion = (v?.regions || []).some((r) => r?.confirmed);
   if (!hasPhoto) return { cls: "", linesN, hasPhoto: false };
   if (v?.confirmed || linesN > 0 || hasConfirmedRegion) return { cls: "traced", linesN, hasPhoto: true };
@@ -376,10 +404,11 @@ function selectSearchHit(item) {
   setMapMode("buildings");
   state.view.cx = item.lon;
   state.view.cy = item.lat;
-  state.view.scale = Math.max(state.view.scale, item.building ? 285000 : 145000);
+  const targetEnt = item.entity || item.building;
+  state.view.scale = Math.max(state.view.scale, targetEnt ? 240000 : 145000);
   els.searchResults.classList.add("hidden");
   els.searchInput.value = item.label;
-  if (item.building) openDrawer(item.building);
+  if (targetEnt) openDrawer(targetEnt);
   else drawMap();
 }
 
@@ -436,10 +465,27 @@ function runSearch(query) {
     }
   }
 
-  for (const v of state.mapData.venues || []) {
-    const sc = scoreMatch(v.name, v.kind || "");
+  for (const a of state.mapData.areas || []) {
+    if (!a.id || (a.entity_type !== "parking" && a.entity_type !== "plaza")) continue;
+    const kindLbl = a.entity_type === "plaza" ? "Piazza" : "Parcheggio";
+    const sc = scoreMatch(a.name, `${kindLbl} ${a.id}`);
     if (sc > 0) {
-      searchHits.push({ kind: v.kind, label: v.name, lat: v.lat, lon: v.lon, building: null, score: sc + 2 });
+      searchHits.push({ kind: kindLbl, label: a.name, lat: a.lat, lon: a.lon, entity: a, score: sc + 1 });
+    }
+  }
+
+  for (const v of state.mapData.venues || []) {
+    const sc = scoreMatch(v.name, `${v.kind || ""} ${v.building_name || ""}`);
+    if (sc > 0) {
+      searchHits.push({
+        kind: v.kind,
+        label: v.name,
+        lat: v.lat,
+        lon: v.lon,
+        entity: v.traceable !== false ? v : null,
+        building: null,
+        score: sc + 2,
+      });
     }
   }
 
@@ -552,6 +598,23 @@ function pointInRing(lon, lat, ring) {
 }
 
 function hitTestBuilding(lon, lat) {
+  // 1. Clickable venues (bars, mensas, libraries, etc.) when visible and zoomed in enough
+  if (state.layers.venues && state.view.scale > 66000) {
+    const tol = 12 / state.view.scale;
+    let bestV = null;
+    let bestD = Infinity;
+    for (const v of state.mapData?.venues || []) {
+      if (v.traceable === false) continue;
+      const d = Math.hypot((lon - v.lon) * COS_LAT, lat - v.lat);
+      if (d <= tol && d < bestD) {
+        bestD = d;
+        bestV = v;
+      }
+    }
+    if (bestV) return bestV;
+  }
+
+  // 2. Buildings (prefer smallest overlapping footprint)
   let hit = null;
   let bestArea = Infinity;
   for (const b of state.mapData?.buildings || []) {
@@ -564,7 +627,25 @@ function hitTestBuilding(lon, lat) {
       }
     }
   }
-  return hit;
+  if (hit) return hit;
+
+  // 3. Clickable parking lots & plazas
+  if (state.layers.parking) {
+    let bestP = null;
+    let bestPArea = Infinity;
+    for (const a of state.mapData?.areas || []) {
+      if (!a.id || (a.entity_type !== "parking" && a.entity_type !== "plaza") || !a.ring || a.ring.length < 3) continue;
+      if (pointInRing(lon, lat, a.ring)) {
+        const area = a.area_m2 || 99999;
+        if (area < bestPArea) {
+          bestPArea = area;
+          bestP = a;
+        }
+      }
+    }
+    if (bestP) return bestP;
+  }
+  return null;
 }
 
 function resetMapView() {
@@ -646,9 +727,11 @@ function drawMap() {
     ctx.drawImage(ortho.img,x,y,x1-x,y1-y);
     ctx.globalAlpha=1;
   }
-  // 1. Real OSM areas (green, parking, plaza, water)
+  // 1. Real OSM areas (green, parking, plaza, water) — parking & plaza are clickable!
   for (const a of state.mapData.areas || []) {
     if (!a.ring?.length) continue;
+    const isTraceArea = Boolean(a.id && (a.entity_type === "parking" || a.entity_type === "plaza"));
+    if (isTraceArea && !state.layers.parking) continue;
     ctx.beginPath();
     a.ring.forEach(([lo, la], i) => {
       const [x, y] = llToPx(lo, la, rw, rh);
@@ -656,11 +739,36 @@ function drawMap() {
       else ctx.lineTo(x, y);
     });
     ctx.closePath();
-    if (a.kind === "green") ctx.fillStyle = "rgba(38, 72, 52, 0.24)";
-    else if (a.kind === "parking") ctx.fillStyle = "rgba(56, 68, 86, 0.34)";
-    else if (a.kind === "water") ctx.fillStyle = "rgba(37, 99, 138, 0.36)";
-    else ctx.fillStyle = "rgba(100, 116, 139, 0.20)";
-    ctx.fill();
+    if (a.kind === "green") {
+      ctx.fillStyle = "rgba(38, 72, 52, 0.24)";
+      ctx.fill();
+    } else if (a.kind === "water") {
+      ctx.fillStyle = "rgba(37, 99, 138, 0.36)";
+      ctx.fill();
+    } else if (isTraceArea) {
+      const isSel = a.id === state.selectedId;
+      const isHov = a.id === state.hoveredId;
+      const st = buildingStatus(a.id).status;
+      if (st === "complete") ctx.fillStyle = isHov ? "rgba(52,195,143,0.40)" : "rgba(52,195,143,0.24)";
+      else if (st === "partial") ctx.fillStyle = isHov ? "rgba(230,169,60,0.36)" : "rgba(230,169,60,0.22)";
+      else if (a.kind === "parking") ctx.fillStyle = isHov ? "rgba(56,189,248,0.28)" : "rgba(56,68,86,0.38)";
+      else ctx.fillStyle = isHov ? "rgba(148,163,184,0.32)" : "rgba(100,116,139,0.22)";
+      ctx.fill();
+      ctx.strokeStyle = isSel ? "#ffffff" : isHov ? "#38bdf8" : "rgba(148,163,184,0.32)";
+      ctx.lineWidth = isSel ? 2.2 : isHov ? 1.5 : 0.9;
+      ctx.stroke();
+      if (a.kind === "parking" && state.view.scale > 105000) {
+        const [px, py] = llToPx(a.lon, a.lat, rw, rh);
+        ctx.font = "700 10px Inter, system-ui, sans-serif";
+        ctx.fillStyle = isSel ? "#fff" : "rgba(125,211,252,0.72)";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("P", px, py);
+      }
+    } else {
+      ctx.fillStyle = "rgba(100, 116, 139, 0.20)";
+      ctx.fill();
+    }
   }
 
   if (state.layers.trees) {
@@ -808,11 +916,14 @@ function drawMap() {
     for (const v of state.mapData.venues || []) {
       const [x, y] = llToPx(v.lon, v.lat, rw, rh);
       if (x < -40 || x > rw + 40 || y < -20 || y > rh + 20) continue;
-      ctx.fillStyle = "rgba(238, 242, 246, 0.85)";
-      ctx.strokeStyle = "#0b0f14";
-      ctx.lineWidth = 1.4;
+      const isSelV = v.id === state.selectedId;
+      const isHovV = v.id === state.hoveredId;
+      const vSt = buildingStatus(v.id).status;
+      ctx.fillStyle = isSelV ? "#ffffff" : vSt === "complete" ? "#34c38f" : vSt === "partial" ? "#e6a93c" : isHovV ? "#38bdf8" : "rgba(238, 242, 246, 0.88)";
+      ctx.strokeStyle = isSelV ? "#da5f49" : "#0b0f14";
+      ctx.lineWidth = isSelV ? 2.2 : 1.4;
       ctx.beginPath();
-      ctx.arc(x, y, state.view.scale > 85000 ? 3.2 : 2.3, 0, Math.PI * 2);
+      ctx.arc(x, y, isSelV || isHovV ? 5.2 : state.view.scale > 85000 ? 3.5 : 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
@@ -855,10 +966,35 @@ function openDrawer(b) {
   state.selectedId = b.id;
   const rec = ensureBuildingRecord(b.id);
   els.bName.textContent = b.name;
-  const dept = getDeptForBuilding(b);
+  const isFlatEnt = b.entity_type === "parking" || b.entity_type === "plaza";
+  const isVenueEnt = b.entity_type === "venue";
+  const dept = !isFlatEnt && !isVenueEnt ? getDeptForBuilding(b) : null;
   if (els.bDept) {
-    els.bDept.textContent = dept ? `${dept.code} · ${dept.name}` : "";
-    els.bDept.classList.toggle("hidden", !dept);
+    if (isFlatEnt) {
+      els.bDept.textContent = b.entity_type === "plaza" ? "Piazza" : "Parcheggio";
+      els.bDept.classList.remove("hidden");
+    } else if (isVenueEnt) {
+      els.bDept.textContent = `Locale · ${b.kind || "POI"}`;
+      els.bDept.classList.remove("hidden");
+    } else {
+      els.bDept.textContent = dept ? `${dept.code} · ${dept.name}` : "";
+      els.bDept.classList.toggle("hidden", !dept);
+    }
+  }
+  if (els.bHostBtn) {
+    if (isVenueEnt && b.building_id) {
+      els.bHostBtn.textContent = `Apri edificio ospite (${b.building_name || b.building_id})`;
+      els.bHostBtn.classList.remove("hidden");
+      els.bHostBtn.onclick = () => {
+        const host = getEntity(b.building_id);
+        if (host) openDrawer(host);
+      };
+    } else {
+      els.bHostBtn.classList.add("hidden");
+    }
+  }
+  if (els.bDetailsFields) {
+    els.bDetailsFields.classList.toggle("hidden", isFlatEnt);
   }
   if (els.bShare3d) {
     const base3d = window.location.port === "5174" ? "http://127.0.0.1:5173/unical-walk/" : "./";
@@ -994,16 +1130,16 @@ function openDrawer(b) {
   els.bNote.value = rec.notes || "";
 
   els.compassGrid.innerHTML = COMPASS.map((c) => {
-    const pose = computePose(b, c.dir, c.heading);
+    const pose = computePose(b, c.dir, c.heading, currentPoseOptions());
     const vs = viewState(b.id, c.dir);
     return `
-      <div class="angle-cell ${vs.cls}" data-dir="${c.dir}">
+      <div class="angle-cell ${vs.cls}" data-dir="${c.dir}" title="${pose.occluded_by ? `Inclinata a ${pose.tilt_deg}° per evitare ${pose.occluded_by}` : `${c.dir} · ${pose.tilt_deg}°`}">
         <div class="angle-top">
           <span class="angle-dir">${c.dir}</span>
           <span class="angle-dot"></span>
         </div>
         <div class="angle-bot">
-          <span>${vs.linesN > 0 ? `${vs.linesN}` : `${pose.heading_deg}°`}</span>
+          <span>${vs.occluded ? "Coperta" : vs.linesN > 0 ? `${vs.linesN}` : `${pose.tilt_deg}°`}</span>
           <a class="angle-ext" href="${pose.earth_url}" target="${EARTH_TAB_NAME}" title="Apri ${c.dir} in Google Earth" data-ext="1">${EXT_ICON}</a>
         </div>
       </div>
@@ -1017,7 +1153,7 @@ function openDrawer(b) {
     cell.addEventListener("click", () => {
       const dir = cell.dataset.dir;
       const meta = COMPASS.find((c) => c.dir === dir);
-      openTracer(b, computePose(b, dir, meta.heading));
+      openTracer(b, computePose(b, dir, meta.heading, currentPoseOptions()));
     });
   });
 
@@ -1123,7 +1259,7 @@ function buildingPayload(b) {
       ring_lonlat: b.ring || [],
       footprint_m: b.footprint_m || null,
     },
-    orbital_views: COMPASS.map((c) => computePose(b, c.dir, c.heading)),
+    orbital_views: COMPASS.map((c) => computePose(b, c.dir, c.heading, currentPoseOptions())),
     annotation: ann,
   };
 }
@@ -1172,13 +1308,13 @@ els.cursorCoords?.addEventListener("click", copyCursorCoordsJson);
 document.querySelector("#open-tracer-btn").onclick = () => {
   const b = getBuilding(state.selectedId);
   if (!b) return;
-  const next = COMPASS.find(c => !viewPhotoRel(b.id, c.dir) && !viewState(b.id, c.dir).linesN) || COMPASS[0];
-  const pose = computePose(b, next.dir, next.heading);
+  const next = COMPASS.find(c => !viewPhotoRel(b.id, c.dir) && !viewState(b.id, c.dir).linesN && !viewState(b.id, c.dir).occluded) || COMPASS[0];
+  const pose = computePose(b, next.dir, next.heading, currentPoseOptions());
   openTracer(b, pose);
 };
 document.querySelector("#export-plan").onclick = () => {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(plan(state.mapData.buildings))], {type:"application/json"}));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(plan(state.mapData.buildings, currentPoseOptions()))], {type:"application/json"}));
   a.download = "earth-views.json";
   a.click();
   URL.revokeObjectURL(a.href);
@@ -1211,7 +1347,7 @@ async function removePhotos(dir) {
     if (state.localMode && !await saveToRepo(true)) return;
     if (id !== state.selectedId) return;
     if (!state.tracerOpen) openDrawer(b);
-    else if (dir === state.tracerDir) openTracer(b, computePose(b,dir,state.tracerPose.heading_deg));
+    else if (dir === state.tracerDir) openTracer(b, computePose(b, dir, state.tracerPose.heading_deg, currentPoseOptions()));
     toast("Foto rimosse");
   } catch (err) { toast(err.message); }
 }
@@ -1463,7 +1599,7 @@ function renderDirBar(b) {
     btn.addEventListener("click", () => {
       const d = btn.dataset.swdir;
       const meta = COMPASS.find((c) => c.dir === d);
-      openTracer(b, computePose(b, d, meta.heading));
+      openTracer(b, computePose(b, d, meta.heading, currentPoseOptions()));
     });
   });
 }
@@ -1807,7 +1943,7 @@ async function renderGallery(b) {
       const dir = btn.dataset.gdir;
       const meta = COMPASS.find((c) => c.dir === dir);
       setGalleryOpen(false);
-      openTracer(b, computePose(b, dir, meta.heading));
+      openTracer(b, computePose(b, dir, meta.heading, currentPoseOptions()));
     });
   });
   for (const c of COMPASS) {
@@ -1842,9 +1978,11 @@ galleryBtn?.addEventListener("click", () => setGalleryOpen(!galleryOpen));
 function openTracer(b, pose) {
   state.tracerOpen = true;
   state.tracerDir = pose.dir;
+  const savedPose = state.annotations.buildings?.[b.id]?.views?.[pose.dir]?.pose;
   state.tracerPose = {
     lat: pose.lat, lon: pose.lon, alt_m: pose.alt_m,
     dist_m: pose.dist_m, heading_deg: pose.heading_deg, tilt_deg: pose.tilt_deg,
+    ...(savedPose?.actual ? { actual: savedPose.actual } : pose.actual ? { actual: pose.actual } : {}),
   };
   state.tracerImg = null;
   state.lineStart = null;
@@ -1857,8 +1995,12 @@ function openTracer(b, pose) {
   closeTracerMenus();
 
   resetAlignment(b,pose);
+  const occBtn = document.querySelector("#toggle-occluded");
+  const isOcc = Boolean(state.annotations.buildings?.[b.id]?.views?.[pose.dir]?.occluded);
+  if (occBtn) occBtn.querySelector("span").textContent = isOcc ? "Segna vista come visibile" : "Segna vista coperta / Salta";
   els.tracerTitle.textContent = `${b.name}`;
-  els.tracerTitle.title = `${pose.dir} · H ${pose.heading_deg}° · T ${pose.tilt_deg}° · ${pose.dist_m}m`;
+  const occNote = pose.occluded_by ? ` · inclinata per evitare ${pose.occluded_by}` : "";
+  els.tracerTitle.title = `${pose.dir} · H ${pose.heading_deg}° · T ${pose.tilt_deg}° · ${pose.dist_m}m${occNote}`;
   if (els.tracerPose) els.tracerPose.textContent = `${pose.dir} · H ${pose.heading_deg}° · T ${pose.tilt_deg}° · ${pose.dist_m}m`;
   els.tracerEarth.href = pose.earth_url;
   els.tracerEmptyEarth.href = pose.earth_url;
@@ -1952,14 +2094,14 @@ confirmNextBtn?.addEventListener("click", async () => {
   let nextMeta = null;
   for (let step = 1; step <= COMPASS.length; step++) {
     const cand = COMPASS[(curIdx + step) % COMPASS.length];
-    if (viewPhotoRel(b.id, cand.dir) && !rec.views[cand.dir]?.confirmed) {
+    if (viewPhotoRel(b.id, cand.dir) && !rec.views[cand.dir]?.confirmed && !rec.views[cand.dir]?.occluded) {
       nextMeta = cand;
       break;
     }
   }
   if (nextMeta) {
     toast(`✓ ${state.tracerDir} confermata · modello affinato su ${fit.viewCount} viste`);
-    openTracer(b, computePose(b, nextMeta.dir, nextMeta.heading));
+    openTracer(b, computePose(b, nextMeta.dir, nextMeta.heading, currentPoseOptions()));
   } else {
     toast(`Tutte le viste confermate · modello affinato su ${fit.viewCount} viste`);
     setGalleryOpen(true);
@@ -2010,8 +2152,9 @@ async function saveCapturedBlob(id, dir, pose, file, source) {
 async function captureViaLocalBrowser(b, targets, delayMs, onLabel) {
   batchAbortController = new AbortController();
   let captured = 0;
+  const poseOpts = currentPoseOptions();
   const viewsPayload = targets.map((c) => {
-    const pose = computePose(b, c.dir, c.heading);
+    const pose = computePose(b, c.dir, c.heading, poseOpts);
     return {
       dir: c.dir,
       heading_deg: pose.heading_deg,
@@ -2062,7 +2205,8 @@ async function captureViaLocalBrowser(b, targets, delayMs, onLabel) {
       } else if (ev.event === "captured" && ev.path) {
         (state.localViews[b.id] ??= {})[ev.dir] = ev.path;
         const t = targets.find((x) => x.dir === ev.dir);
-        const pose = t ? computePose(b, t.dir, t.heading) : computePose(b, ev.dir, 0);
+        const basePose = t ? computePose(b, t.dir, t.heading, poseOpts) : computePose(b, ev.dir, 0, poseOpts);
+        const pose = ev.actual_pose ? { ...basePose, actual: ev.actual_pose } : basePose;
         ensureBuildingRecord(b.id).views[ev.dir] = {
           photo: ev.path,
           source: "earth_auto",
@@ -2129,7 +2273,7 @@ async function runBatchCapture() {
       for (let i = 0; i < targets.length; i++) {
         if (batchCancel || !state.tracerOpen || state.selectedId !== b.id) break;
         const c = targets[i];
-        const pose = computePose(b, c.dir, c.heading);
+        const pose = computePose(b, c.dir, c.heading, currentPoseOptions());
         openTracer(b, pose);
         if (captureAllLabel) captureAllLabel.textContent = `Stop (${i + 1}/${targets.length} · ${c.dir})`;
         const blob = await captureTab({
@@ -2236,6 +2380,38 @@ async function ingestTracerImage(file, source = "file") {
     closeTracerMenus();
   }
 }
+
+const captureTiltEl = document.querySelector("#capture-tilt");
+const captureDistEl = document.querySelector("#capture-dist");
+const toggleOccludedBtn = document.querySelector("#toggle-occluded");
+const refreshCurrentFraming = () => {
+  if (!state.tracerOpen) return;
+  const b = getBuilding(state.selectedId);
+  if (!b) return;
+  const meta = COMPASS.find((c) => c.dir === state.tracerDir);
+  if (!meta) return;
+  const pose = computePose(b, meta.dir, meta.heading, currentPoseOptions());
+  els.tracerEarth.href = pose.earth_url;
+  els.tracerEmptyEarth.href = pose.earth_url;
+  els.tracerTitle.title = `${pose.dir} · H ${pose.heading_deg}° · T ${pose.tilt_deg}° · ${pose.dist_m}m${pose.occluded_by ? ` · inclinata per evitare ${pose.occluded_by}` : ""}`;
+  toast(`Inquadratura ${pose.dir}: tilt ${pose.tilt_deg}°, dist ${pose.dist_m} m`);
+};
+captureTiltEl?.addEventListener("change", refreshCurrentFraming);
+captureDistEl?.addEventListener("change", refreshCurrentFraming);
+toggleOccludedBtn?.addEventListener("click", async () => {
+  const b = getBuilding(state.selectedId);
+  const vrec = getActiveViewRec();
+  if (!b || !vrec) return;
+  vrec.occluded = !vrec.occluded;
+  if (vrec.occluded) vrec.confirmed = false;
+  persistLocal();
+  if (state.localMode) await saveToRepo(true);
+  renderDirBar(b);
+  closeTracerMenus();
+  const span = toggleOccludedBtn.querySelector("span");
+  if (span) span.textContent = vrec.occluded ? "Segna vista come visibile" : "Segna vista coperta / Salta";
+  toast(vrec.occluded ? `Vista ${state.tracerDir} segnata come coperta (esclusa dal solver)` : `Vista ${state.tracerDir} di nuovo attiva`);
+});
 
 captureTabBtn.onclick = () => ingestTracerImage(null, "tab");
 if (captureAllBtn) captureAllBtn.onclick = () => runBatchCapture();
@@ -2390,8 +2566,10 @@ function findHandleAt(clientX, clientY) {
   const hitR = 11;
   const checkPt = ([nx, ny]) => Math.hypot(mx - (box.x + nx * box.w), my - (box.y + ny * box.h)) <= hitR;
 
+  const regs = vrec.regions || [];
+  const hasWallRegion = regs.some((r) => r.kind === "wall");
   const regCorners = vrec.registration?.corners;
-  if (Array.isArray(regCorners) && regCorners.length === 4) {
+  if (!hasWallRegion && Array.isArray(regCorners) && regCorners.length === 4) {
     for (let i = 0; i < 4; i++) {
       if (checkPt(regCorners[i])) return { type: "corner", idx: i };
     }
@@ -2413,7 +2591,6 @@ function findHandleAt(clientX, clientY) {
     if (checkPt(ln.p0)) return { type: "line", idx: i, end: "p0" };
     if (checkPt(ln.p1)) return { type: "line", idx: i, end: "p1" };
   }
-  const regs = vrec.regions || [];
   // Prefer currently selected region's vertices first
   const ordered = [
     ...regs.map((r, i) => ({ r, i })).filter(({ r }) => r.id === state.selectedRegionId),
@@ -2429,6 +2606,7 @@ function findHandleAt(clientX, clientY) {
 
 function regionPalette(r) {
   const lbl = (r.label || "").toLowerCase();
+  if (r.kind === "ground" || lbl.includes("parcheggio") || lbl.includes("piazza")) return { fill: "rgba(56,189,248,0.16)", fillSel: "rgba(56,189,248,0.28)", stroke: "#38bdf8" };
   if (r.kind === "roof" || lbl.includes("tetto")) return { fill: "rgba(245,180,65,0.16)", fillSel: "rgba(245,180,65,0.26)", stroke: "#f5b441" };
   if (r.kind === "wall" || lbl.includes("parete") || lbl.includes("facciata")) return { fill: "rgba(224,108,84,0.14)", fillSel: "rgba(224,108,84,0.25)", stroke: "#e8846c" };
   return { fill: "rgba(232,121,249,0.17)", fillSel: "rgba(232,121,249,0.28)", stroke: "#e879f9" };
@@ -2526,9 +2704,11 @@ function drawTracer() {
     ctx.restore();
   }
 
-  const outline=corners || vrec?.registration?.corners || [];
+  const hasWallRegion = (vrec?.regions || []).some((r) => r.kind === "wall");
+  const showManualReg = Boolean(corners) || !hasWallRegion;
+  const outline = showManualReg ? (corners || vrec?.registration?.corners || []) : [];
   // Subtle perspective verification grid inside the calibrated wall quad
-  if (outline.length === 4 && (corners || !((vrec?.regions || []).some((r) => r.kind === "wall")))) {
+  if (showManualReg && outline.length === 4) {
     const gridInv = unrectify(outline);
     if (gridInv) {
       ctx.save();
@@ -2546,17 +2726,19 @@ function drawTracer() {
       ctx.restore();
     }
   }
-  ctx.strokeStyle="#ffba59";
-  ctx.lineWidth=2;
-  ctx.beginPath();
-  outline.forEach(p=>ctx.lineTo(...toPx(p)));
-  if (outline.length===4) ctx.closePath();
-  ctx.stroke();
-  outline.forEach((p,i)=>{
-    const [x,y]=toPx(p);
-    ctx.fillStyle="#ffba59"; ctx.fillRect(x-8,y-8,16,16);
-    ctx.fillStyle="#111"; ctx.font="bold 12px sans-serif"; ctx.fillText(i+1,x-4,y+4);
-  });
+  if (showManualReg && outline.length) {
+    ctx.strokeStyle="#ffba59";
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    outline.forEach(p=>ctx.lineTo(...toPx(p)));
+    if (outline.length===4) ctx.closePath();
+    ctx.stroke();
+    outline.forEach((p,i)=>{
+      const [x,y]=toPx(p);
+      ctx.fillStyle="#ffba59"; ctx.fillRect(x-8,y-8,16,16);
+      ctx.fillStyle="#111"; ctx.font="bold 12px sans-serif"; ctx.fillText(i+1,x-4,y+4);
+    });
+  }
   // Cross-view guide projection: show features traced on OTHER angles for the same aligned building side
   const bCur = getBuilding(state.selectedId);
   if (bCur && vrec?.registration?.corners) {
@@ -2798,15 +2980,33 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
   const handle = !state.lineStart && findHandleAt(e.clientX, e.clientY);
   if (handle) {
     pushUndo();
-    dragHandle = handle;
     if (handle.type === "region_pt") {
       const vrec = getActiveViewRec();
       const r = vrec?.regions?.[handle.idx];
       if (r) {
         state.selectedRegionId = r.id;
         if (traceLabelInput) traceLabelInput.value = r.label || "";
+        // Couple shared vertices across regions (e.g. roof + adjacent walls) unless Alt is held
+        const coupled = [];
+        if (!e.altKey && state.tracerImg) {
+          const rect = els.tracerCanvas.getBoundingClientRect();
+          const box = tracerBox(rect.width, rect.height);
+          if (box) {
+            const [gx, gy] = r.pts[handle.ptIdx];
+            (vrec.regions || []).forEach((other, rIdx) => {
+              (other.pts || []).forEach((opt, pIdx) => {
+                if (rIdx === handle.idx && pIdx === handle.ptIdx) return;
+                if (Math.hypot((opt[0] - gx) * box.w, (opt[1] - gy) * box.h) <= 10) {
+                  coupled.push({ rIdx, pIdx });
+                }
+              });
+            });
+          }
+        }
+        handle.coupled = coupled;
       }
     }
+    dragHandle = handle;
     return;
   }
 
@@ -2890,13 +3090,19 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
       const next = vrec.registration.corners.map((c, idx) => idx === dragHandle.idx ? pt : c);
       if (rectify(next)) vrec.registration.corners = next;
     } else if (dragHandle.type === "region_pt" && vrec.regions?.[dragHandle.idx]) {
+      const b = getBuilding(state.selectedId);
       const r = vrec.regions[dragHandle.idx];
       r.pts[dragHandle.ptIdx] = pt;
       r.confirmed = true;
       r.predicted = false;
-      if (r.kind === "wall" && r.pts.length === 4) {
-        const b = getBuilding(state.selectedId);
-        if (b) syncWallRegFromRegion(b, vrec, r);
+      if (r.kind === "wall" && r.pts.length === 4 && b) syncWallRegFromRegion(b, vrec, r);
+      for (const c of dragHandle.coupled || []) {
+        const cr = vrec.regions[c.rIdx];
+        if (!cr || !cr.pts?.[c.pIdx]) continue;
+        cr.pts[c.pIdx] = [...pt];
+        cr.confirmed = true;
+        cr.predicted = false;
+        if (cr.kind === "wall" && cr.pts.length === 4 && b) syncWallRegFromRegion(b, vrec, cr);
       }
     } else if (dragHandle.type === "region_move" && vrec.regions?.[dragHandle.idx]) {
       const r = vrec.regions[dragHandle.idx];

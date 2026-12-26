@@ -24,6 +24,25 @@ function emit(obj) {
   process.stdout.write(JSON.stringify(obj) + "\n");
 }
 
+function parseEarthUrl(url) {
+  const m = String(url || "").match(
+    /@([-\d.]+),([-\d.]+),([-\d.]+)a,([-\d.]+)d,([-\d.]+)y,([-\d.]+)h,([-\d.]+)t,([-\d.]+)r/
+  );
+  if (!m) return null;
+  const nums = m.slice(1).map(Number);
+  if (!nums.every(Number.isFinite)) return null;
+  const [lat, lon, alt_m, dist_m, fov_deg, heading_deg, tilt_deg] = nums;
+  return {
+    lat: Number(lat.toFixed(7)),
+    lon: Number(lon.toFixed(7)),
+    alt_m: Number(alt_m.toFixed(2)),
+    dist_m: Number(dist_m.toFixed(2)),
+    fov_deg: Number(fov_deg.toFixed(2)),
+    heading_deg: Number(heading_deg.toFixed(2)),
+    tilt_deg: Number(tilt_deg.toFixed(2)),
+  };
+}
+
 function readStdin() {
   return new Promise((resolve, reject) => {
     let data = "";
@@ -302,6 +321,7 @@ try {
     await page.goto(url, {waitUntil: "domcontentloaded", timeout: 25000});
     await waitForEarthReady(page, delayMs);
 
+    const actual_pose = parseEarthUrl(page.url());
     const filename = `${buildingId}_${dir}_h${heading}_t${tilt}.jpg`;
     const outPath = join(outDir, filename);
     const tmpPath = outPath + ".tmp";
@@ -310,7 +330,14 @@ try {
     renameSync(tmpPath, outPath);
     cleanupOldDirFiles(outDir, buildingId, dir, filename);
 
-    emit({event: "captured", dir, filename, index: i + 1, total: views.length});
+    emit({
+      event: "captured",
+      dir,
+      filename,
+      index: i + 1,
+      total: views.length,
+      ...(actual_pose ? {actual_pose} : {}),
+    });
   }
 } catch (err) {
   emit({event: "error", error: err?.message || String(err)});

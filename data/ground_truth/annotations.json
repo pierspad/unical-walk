@@ -1,12 +1,11 @@
 {
   "version": "1.0.0",
-  "updated_at": "2026-12-25T22:30:45.879083+00:00",
+  "updated_at": "2026-12-26T00:09:59.352523+00:00",
   "note": "Compact geometric annotations traced from photos & Google Earth by humans. Consumed by build pipeline at minimal token cost.",
   "shapes": [
     {
       "id": "ann_demacs_annex_01",
       "zone_id": "demacs_court",
-      "photo": "reference/photos_private/google_earth_2026_12_25/ge_07_demacs_bridge_scale.jpg",
       "type": "building_annex",
       "label": "Annex 2 piani DeMaCS con 3 aperture al piano terra",
       "height_m": 8.2,
@@ -17,7 +16,6 @@
     {
       "id": "ann_demacs_door_01",
       "zone_id": "demacs_court",
-      "photo": "reference/photos_private/google_earth_2026_12_25/ge_07_demacs_bridge_scale.jpg",
       "type": "door",
       "label": "Porta ingresso PT accanto al sottopasso ponte",
       "height_m": 2.4,
@@ -37,60 +35,415 @@
     }
   ],
   "buildings": {
-    "w1279347773": {
-      "views": {},
-      "levels": null,
-      "height_m": null,
-      "notes": ""
-    },
     "w1279361641": {
-      "views": {
-        "SW": {
-          "source": "mapillary_cc_by_sa",
-          "pose": {
-            "cam_lat": 39.362842,
-            "cam_lon": 16.226057,
-            "compass_angle": 340.9,
-            "dist_m": 53.2
-          },
-          "lines": [],
-          "doors": []
-        },
-        "W": {
-          "source": "tab",
-          "pose": {
-            "lat": 39.363206,
-            "lon": 16.226459,
-            "alt_m": 217,
-            "dist_m": 60,
-            "heading_deg": 270,
-            "tilt_deg": 55
-          },
-          "lines": [],
-          "doors": []
-        }
-      },
       "levels": null,
-      "notes": ""
-    },
-    "w1279361640": {
+      "notes": "",
+      "model3d": {
+        "dx": -1.7429,
+        "dy": -0.0785,
+        "dz": -1.2923,
+        "dh": -0.1102,
+        "ox": 0.0007,
+        "oy": 0.0467,
+        "fovScale": 0.9787
+      },
       "views": {
         "N": {
+          "source": "earth_auto",
           "pose": {
-            "lat": 39.363128,
-            "lon": 16.226121,
-            "alt_m": 223,
-            "dist_m": 87,
+            "dir": "N",
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 214,
+            "dist_m": 90,
             "heading_deg": 0,
-            "tilt_deg": 55
+            "tilt_deg": 60,
+            "earth_url": "https://earth.google.com/web/@39.3632060,16.2264590,214a,90d,35y,0h,60t,0r"
           },
-          "photo": "",
           "lines": [],
-          "doors": []
+          "doors": [
+            {
+              "room": "",
+              "type": "unknown",
+              "panic": "unknown",
+              "access": "unknown",
+              "label": "Parete 1",
+              "quad": [
+                [
+                  0.4717,
+                  0.7351
+                ],
+                [
+                  0.4897,
+                  0.733
+                ],
+                [
+                  0.4891,
+                  0.6881
+                ],
+                [
+                  0.4714,
+                  0.6905
+                ]
+              ],
+              "x0": 0.4714,
+              "y0": 0.6881,
+              "x1": 0.4897,
+              "y1": 0.7351
+            },
+            {
+              "room": "",
+              "type": "unknown",
+              "panic": "unknown",
+              "access": "unknown",
+              "label": "Porta 1",
+              "quad": [
+                [
+                  0.5359,
+                  0.7267
+                ],
+                [
+                  0.5546,
+                  0.724
+                ],
+                [
+                  0.5543,
+                  0.6797
+                ],
+                [
+                  0.5363,
+                  0.6819
+                ]
+              ],
+              "x0": 0.5359,
+              "y0": 0.6797,
+              "x1": 0.5546,
+              "y1": 0.7267
+            }
+          ],
+          "windows": [],
+          "confirmed": false,
+          "registration": {
+            "corners": [
+              [
+                0.4012,
+                0.7426
+              ],
+              [
+                0.6224,
+                0.7158
+              ],
+              [
+                0.6303,
+                0.5933
+              ],
+              [
+                0.3955,
+                0.6201
+              ]
+            ],
+            "side": 0,
+            "height": 7.5,
+            "floor": 0,
+            "inset": 0,
+            "status": "draft"
+          }
+        },
+        "NE": {
+          "source": "earth_auto",
+          "pose": {
+            "dir": "NE",
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 214,
+            "dist_m": 90,
+            "heading_deg": 45,
+            "tilt_deg": 60,
+            "earth_url": "https://earth.google.com/web/@39.3632060,16.2264590,214a,90d,35y,45h,60t,0r"
+          },
+          "lines": [],
+          "doors": [],
+          "windows": [],
+          "registration": {
+            "corners": [
+              [
+                0.3464,
+                0.6542
+              ],
+              [
+                0.5105,
+                0.8089
+              ],
+              [
+                0.5106,
+                0.6832
+              ],
+              [
+                0.3418,
+                0.5392
+              ]
+            ],
+            "side": 3,
+            "height": 7.5,
+            "floor": 0,
+            "inset": 0,
+            "status": "draft"
+          },
+          "confirmed": false
+        },
+        "E": {
+          "source": "earth_auto",
+          "pose": {
+            "dir": "E",
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 214,
+            "dist_m": 90,
+            "heading_deg": 90,
+            "tilt_deg": 60,
+            "earth_url": "https://earth.google.com/web/@39.3632060,16.2264590,214a,90d,35y,90h,60t,0r"
+          },
+          "lines": [],
+          "doors": [],
+          "windows": [],
+          "registration": {
+            "corners": [
+              [
+                0.3885,
+                0.7136
+              ],
+              [
+                0.6283,
+                0.6935
+              ],
+              [
+                0.6332,
+                0.5918
+              ],
+              [
+                0.3842,
+                0.6107
+              ]
+            ],
+            "side": 3,
+            "height": 7.5,
+            "floor": 0,
+            "inset": 0,
+            "status": "draft"
+          },
+          "confirmed": false
+        },
+        "SE": {
+          "source": "earth_auto",
+          "pose": {
+            "dir": "SE",
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 214,
+            "dist_m": 90,
+            "heading_deg": 135,
+            "tilt_deg": 60,
+            "earth_url": "https://earth.google.com/web/@39.3632060,16.2264590,214a,90d,35y,135h,60t,0r"
+          },
+          "lines": [],
+          "doors": [],
+          "windows": [],
+          "registration": {
+            "corners": [
+              [
+                0.3578,
+                0.6509
+              ],
+              [
+                0.5173,
+                0.7976
+              ],
+              [
+                0.5177,
+                0.692
+              ],
+              [
+                0.3525,
+                0.5541
+              ]
+            ],
+            "side": 2,
+            "height": 7.5,
+            "floor": 0,
+            "inset": 0,
+            "status": "draft"
+          },
+          "confirmed": false
+        },
+        "S": {
+          "source": "earth_auto",
+          "pose": {
+            "dir": "S",
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 214,
+            "dist_m": 90,
+            "heading_deg": 180,
+            "tilt_deg": 60,
+            "earth_url": "https://earth.google.com/web/@39.3632060,16.2264590,214a,90d,35y,180h,60t,0r"
+          },
+          "lines": [],
+          "doors": [],
+          "windows": [],
+          "registration": {
+            "corners": [
+              [
+                0.3996,
+                0.7426
+              ],
+              [
+                0.6252,
+                0.7173
+              ],
+              [
+                0.6289,
+                0.597
+              ],
+              [
+                0.3956,
+                0.6193
+              ]
+            ],
+            "side": 2,
+            "height": 7.5,
+            "floor": 0,
+            "inset": 0,
+            "status": "draft"
+          },
+          "confirmed": false
+        },
+        "SW": {
+          "source": "earth_auto",
+          "pose": {
+            "dir": "SW",
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 214,
+            "dist_m": 90,
+            "heading_deg": 225,
+            "tilt_deg": 60,
+            "earth_url": "https://earth.google.com/web/@39.3632060,16.2264590,214a,90d,35y,225h,60t,0r"
+          },
+          "lines": [],
+          "doors": [],
+          "windows": [],
+          "registration": {
+            "corners": [
+              [
+                0.5164,
+                0.7522
+              ],
+              [
+                0.6405,
+                0.5696
+              ],
+              [
+                0.6439,
+                0.461
+              ],
+              [
+                0.5174,
+                0.6208
+              ]
+            ],
+            "side": 2,
+            "height": 7.5,
+            "floor": 0,
+            "inset": 0,
+            "status": "draft"
+          },
+          "confirmed": false
+        },
+        "W": {
+          "source": "earth_auto",
+          "pose": {
+            "dir": "W",
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 214,
+            "dist_m": 90,
+            "heading_deg": 270,
+            "tilt_deg": 60,
+            "earth_url": "https://earth.google.com/web/@39.3632060,16.2264590,214a,90d,35y,270h,60t,0r"
+          },
+          "lines": [],
+          "doors": [],
+          "windows": [],
+          "registration": {
+            "corners": [
+              [
+                0.3945,
+                0.7006
+              ],
+              [
+                0.6215,
+                0.6702
+              ],
+              [
+                0.6285,
+                0.5455
+              ],
+              [
+                0.3882,
+                0.5703
+              ]
+            ],
+            "side": 1,
+            "height": 7.5,
+            "floor": 0,
+            "inset": 0,
+            "status": "draft"
+          },
+          "confirmed": false
+        },
+        "NW": {
+          "source": "earth_auto",
+          "pose": {
+            "dir": "NW",
+            "lat": 39.363206,
+            "lon": 16.226459,
+            "alt_m": 214,
+            "dist_m": 90,
+            "heading_deg": 315,
+            "tilt_deg": 60,
+            "earth_url": "https://earth.google.com/web/@39.3632060,16.2264590,214a,90d,35y,315h,60t,0r"
+          },
+          "lines": [],
+          "doors": [],
+          "windows": [],
+          "registration": {
+            "corners": [
+              [
+                0.3555,
+                0.6096
+              ],
+              [
+                0.5143,
+                0.7497
+              ],
+              [
+                0.5162,
+                0.6228
+              ],
+              [
+                0.3479,
+                0.4861
+              ]
+            ],
+            "side": 0,
+            "height": 7.5,
+            "floor": 0,
+            "inset": 0,
+            "status": "draft"
+          },
+          "confirmed": false
         }
-      },
-      "levels": null,
-      "notes": ""
+      }
     }
   }
 }

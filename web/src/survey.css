@@ -614,6 +614,15 @@ svg {
   background: var(--emerald);
 }
 
+.angle-cell.occluded {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.angle-cell.occluded .angle-dot {
+  background: rgba(148, 163, 184, 0.5);
+}
+
 .angle-bot {
   display: flex;
   justify-content: space-between;
@@ -761,6 +770,22 @@ svg {
 
 .dir-pill.traced i {
   background: var(--emerald);
+}
+
+.dir-pill.occluded {
+  opacity: 0.52;
+  text-decoration: line-through;
+}
+
+.dir-pill.occluded i {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+.menu-framing {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 2px 0;
 }
 
 .tracer-stage {
