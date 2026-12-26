@@ -37,6 +37,47 @@ Se la parete è liscia, passa un autobus o ti giri di scatto, il tracciamento pu
 
 Il video resta in locale. Le immagini dello Studio hanno il lato lungo di massimo 1.440 pixel e rispettano la rotazione dell’MP4. In `orbis` restano un identificativo della sessione, indice e PTS. Per i trasferimenti trovi anche l’area di partenza, il tempo originale e il numero di punti coerenti. I contorni sono suggerimenti 2D. Il giroscopio aiuta a scegliere l’istante, da solo non dà la posizione metrica del muro.
 
+## Ricostruire la traiettoria dal video
+
+Se stai andando dal 30A al 31C, inizia a registrare qualche metro prima. Tieni in vista la facciata, includi nel bordo dell’inquadratura anche qualcosa di più vicino e spostati di lato. Se resti nello stesso punto e giri il telefono, il programma può capire dove stai guardando ma gli manca lo spostamento che serve per stimare le distanze.
+
+Usa la fotocamera posteriore, profilo SfM, stessa lente e zoom fisso. Per avere una scala dal GPS conviene raccogliere un tratto all’aperto di qualche decina di metri. Se il telefono segnala circa 5 m di incertezza, punta ad almeno 30 m di spostamento effettivo. Una ripresa lunga attorno allo stesso punto può essere insufficiente.
+
+### Nello Studio
+
+1. Apri **Video OrbisCam**, scegli il giro e premi **Ricostruisci traiettoria**. Puoi chiudere il dialogo mentre il server lavora. Lascia in esecuzione lo Studio. Quando riapri la sessione ritrovi il risultato.
+2. Guarda quanti fotogrammi sono stati localizzati e l’intervallo coperto. Nel disegno il bianco indica il primo punto e l’arancione l’ultimo. Il disegno visto dall’alto è centrato sul percorso. Con il GPS l’est è a destra e il nord in alto. Con i soli sensori inerziali l’orientamento orizzontale è relativo.
+3. Se c’è un buon allineamento GPS scegli il riferimento verticale del **primo fotogramma localizzato**. Può essere successivo all’inizio del video. Su terreno aperto inserisci l’altezza tra il suolo e l’obiettivo. Lo Studio interpola il terreno LiDAR del campus e aggiunge l’altezza. Se parti sul ponte, su una scala o sotto un edificio scegli **Quota assoluta camera** e inserisci la quota nota dell’obiettivo sul livello del mare. Se conosci quella del pavimento, aggiungi l’altezza dell’obiettivo. Evita di usare direttamente la quota GPS del telefono.
+4. Sposta il cursore, premi **Vista con posa 3D** e controlla la direzione suggerita. Lo Studio usa il fotogramma ricostruito più vicino entro un secondo. Corregge la distorsione e salva la posa dello stesso fotogramma. Non serve preparare il JSON a mano.
+5. Seleziona un contorno e usa **Segui area selezionata**. Partendo da una posa ricostruita, il tracciamento cerca un altro fotogramma localizzato, con gli stessi parametri ottici e lo stesso riferimento verticale. Se non lo trova, cambia punto di partenza. Controlla le proposte sulle altre immagini prima di verificarle.
+
+### Quanto mi posso fidare?
+
+Il numero accanto a **scarto GPS RMS** indica quanto la traiettoria si discosta dai punti GPS usati nell’allineamento. Anche un valore piccolo può nascondere uno spostamento sistematico dell’intero percorso. Per controllarlo usa uno spigolo o un riferimento misurato a terra tenuto fuori dal calcolo. Il terreno deriva da una griglia di 10 m. Su una scarpata anche pochi metri di errore orizzontale possono cambiare molto la quota iniziale.
+
+Se compare **metri relativi**, puoi vedere il percorso e confrontare le distanze. Manca un riferimento orizzontale affidabile per sovrapporlo alla mappa. Se manca anche la scala, il programma si ferma. Le foto e il tracciamento 2D restano disponibili.
+
+### Cosa viene calcolato
+
+- Il programma confronta nitidezza, velocità angolare, esposizione e tempo di lettura del sensore. Sceglie circa tre fotogrammi al secondo. COLMAP ricostruisce le pose e i punti comuni, mantenendo la focale di fabbrica adattata al ritaglio quando è disponibile. Se ci sono più ricostruzioni separate usa la componente con più pose valide.
+- Confronta le rotazioni visive con il giroscopio cercando uno scarto temporale fino a 250 ms. Quando il movimento non è sufficiente conserva il tempo di avvio di CameraX. Preferisce i flussi grezzi corretti per il bias, quando disponibili. Usa Game Rotation o, in alternativa, Rotation e controlla il magnetometro per evitare il secondo flusso in presenza di forti disturbi. Le vecchie sessioni prive dell’orientamento del sensore assumono un montaggio a 90°.
+- Per l’allineamento orizzontale usa almeno cinque rilevamenti GPS coerenti, pesati per precisione. Controlla la scala anche integrando l’accelerazione su finestre di 0,8 e 1,3 secondi. Una velocità costante da sola non basta a ricavare la scala inerziale. Il barometro controlla i dislivelli e può fornire una scala relativa quando salita e discesa sono entrambe marcate e concordano.
+- Le pose riguardano i soli fotogrammi localizzati. Le parti senza riferimenti visivi restano vuote. Il risultato locale si trova in `.trajectory-*.json` nella cartella della sessione. In `frames` trovi centro, assi e PTS. La terza coordinata è il dislivello dal primo punto, in metri. La quota assoluta viene aggiunta durante l’importazione della vista. I file originali restano intatti. Conserva la cache in privato perché può contenere il percorso.
+
+### Da terminale
+
+Servono COLMAP, SciPy, NumPy e OpenCV con FFmpeg. La ricostruzione funziona anche su CPU. Dalla radice del progetto, sostituendo il nome della cartella, esegui
+
+```bash
+.venv/bin/python tools/orbis_trajectory.py data/captures/NOME_SESSIONE
+```
+
+Per ripetere la prova completa con un video sintetico e posizioni note esegui
+
+```bash
+UNICAL_COLMAP_TEST=1 .venv/bin/python -m unittest discover -s tests -p test_trajectory.py
+```
+
 ## Come collego un frame di OrbisCam al modello 3D?
 
 Per un frame estratto nello Studio usa le dimensioni dell’immagine salvata e gli intrinseci adattati alla rotazione e alla scala. Il campo `pts_us` deve coincidere con quello di `orbis`. Quando importi la posa, lo Studio prova ad associare ogni quadrilatero video ancora da verificare a una sola parete proiettata. Se la corrispondenza è ambigua, le forme restano separate. Verifica gli angoli della parete e conferma la vista prima di usarli per la triangolazione.
@@ -68,7 +109,7 @@ Carica l’immagine, poi **⋯ → Importa posa foto o frame · JSON**. Ecco un 
 - `right` e `forward` sono due vettori unitari perpendicolari nello stesso sistema est, nord, alto. Indicano la destra dell’immagine e la direzione di ripresa.
 - Dimensioni, focali e centro ottico sono in pixel, con origine in alto a sinistra. Le dimensioni devono coincidere con il file caricato.
 
-L’importazione richiede ancora una posa preparata a parte. Lo Studio non ricostruisce da solo la traiettoria a partire dall’MP4.
+Puoi usare questo formato anche per una posa preparata fuori dallo Studio, ad esempio dopo aver allineato una ricostruzione a riferimenti topografici.
 
 ## Cosa rimane quando aggiorno la mappa?
 

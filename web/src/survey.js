@@ -2240,14 +2240,22 @@ byId("orbis-empty").onclick = byId("orbis-open").onclick = () => {
         throw Error("Questo fotogramma è già presente.");
       const pose = computePose(b,dir,COMPASS.find(c=>c.dir===dir).heading,currentPoseOptions());
       const blob = await (await fetch(frame.image)).blob();
-      const orbis = {session,index:frame.index,pts_us:frame.pts_us,
+      const orbis = {session,index:frame.index,pts_us:frame.pts_us,lens:frame.lens,height:frame.height,absolute:frame.absolute,
         ...(seed ? {from,seed:seed.id,sourcePts:v.orbis.pts_us,support:frame.support} : {})};
       const regions = frame.polygons.map((pts,i)=>({
         id:"video_"+session+"_"+frame.index+"_"+i, kind:"custom",pts,
         label:seed?.label || "Contorno "+(i+1), predicted:true,confirmed:false,
         ...(seed ? {originId:seed.originId || seed.id, sourceDir:from} : {})
       }));
-      await saveCapturedBlob(id,dir,pose,blob,"orbis",{orbis,regions});
+      const extra={orbis,regions};
+      if (frame.pose) {
+        const imageSize=[frame.lens.width,frame.lens.height];
+        const calibrated=readFrame({...frame.pose,building_id:id},b,imageSize);
+        Object.assign(extra,{imageSize,unposed:false,pose:{dir,frame:calibrated}});
+        refreshRegions(b,extra,dir,record.model3d);
+        matchVideoWalls(extra);
+      }
+      await saveCapturedBlob(id,dir,pose,blob,"orbis",extra);
       openTracer(b,pose);
       await saveToRepo(true);
     }

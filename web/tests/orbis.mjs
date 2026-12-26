@@ -29,6 +29,15 @@ try {
     if (path==="/api/orbis-video") {
       if (body.action==="list") json={sessions:[{id:"walk",name:"Giro"}]};
       else if (body.action==="info") json={count:100,duration:3.3};
+      else if (body.action==="trajectory-status") json={state:"idle"};
+      else if (body.action==="trajectory") json={state:"done",reference:"campus_xy",count:12,selected:13,start:0,end:3200000,
+        diagnostics:{gps_rms_m:1.75},preview:[[0,0],[3,4],[12,3]]};
+      else if (body.action==="posed") {
+        const lens={width:640,height:360,fx:520,fy:520,cx:320,cy:180,k:0};
+        json={image,index:90,pts_us:3000000,height:body.height,polygons:[],lens,pose:{...lens,
+          schema:"unical-frame-v1",frame_id:"orb_walk_90",center:[40,50,217],right:[1,0,0],forward:[0,1,0],
+          pts_us:3000000,support:150}};
+      }
       else json={image,index:body.polygon?60:5,pts_us:body.polygon?2000000:166667,
         polygons:[poly],support:body.polygon?45:null};
     }
@@ -60,6 +69,20 @@ try {
   await page.waitForSelector("#orbis",{state:"hidden"});
   assert.equal(saved.views.E.orbis.sourcePts,166667);
   assert.equal(saved.views.E.regions[0].originId,saved.views.NE.regions[0].id);
+  assert.equal(saved.fit.observations,0);
+  await page.click("#tracer-more-menu summary");
+  await page.click("#orbis-open");
+  await page.click("#orbis-solve");
+  await page.waitForSelector("#orbis-path");
+  await page.fill("#orbis-height","1.6");
+  await page.click("#orbis-posed");
+  await page.waitForSelector("#orbis-save:enabled");
+  await page.selectOption("#orbis-dir","S");
+  await page.click("#orbis-save");
+  await page.waitForSelector("#orbis",{state:"hidden"});
+  assert.equal(saved.views.S.pose.frame.pts_us,3000000);
+  assert.equal(saved.views.S.unposed,false);
+  assert.equal(saved.views.S.orbis.height,1.6);
   assert.equal(saved.fit.observations,0);
   assert.deepEqual(errors,[]);
   console.log("OrbisCam review, tracking, provenance and empty destinations OK");

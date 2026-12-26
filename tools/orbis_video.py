@@ -60,7 +60,7 @@ def gyro_samples(path):
     return rates
 
 
-def frames(path, pts, start, end):
+def frames(path, pts, start, end, lens=None, required=()):
     from bisect import bisect_left
 
     import cv2
@@ -74,7 +74,7 @@ def frames(path, pts, start, end):
             cap.set(cv2.CAP_PROP_POS_MSEC, max(0, (pts[start] - pts[0]) / 1000 - 200))
         last = None
         # Match decoded PTS, never camera callback indices or nominal fps.
-        for _ in range(1000):
+        for _ in range(end - start + 1000):
             if not cap.grab():
                 break
             stamp = round(cap.get(cv2.CAP_PROP_POS_MSEC) * 1000) + pts[0]
@@ -87,7 +87,12 @@ def frames(path, pts, start, end):
                 raise ValueError("Impossibile ritrovare il fotogramma iniziale")
             if i > end:
                 break
-            if last is not None and pts[i] - last < 90000 and i != end:
+            if (
+                last is not None
+                and pts[i] - last < 90000
+                and i != end
+                and i not in required
+            ):
                 continue
             ok, image = cap.retrieve()
             if not ok:
@@ -99,6 +104,22 @@ def frames(path, pts, start, end):
                 (round(w * scale), round(h * scale)),
                 interpolation=cv2.INTER_AREA,
             )
+            if lens:
+                import numpy as np
+
+                if image.shape[:2] != (lens["height"], lens["width"]):
+                    raise ValueError("Dimensioni del fotogramma cambiate")
+                matrix = np.array(
+                    [
+                        [lens["fx"], 0, lens["cx"] - 0.5],
+                        [0, lens["fy"], lens["cy"] - 0.5],
+                        [0, 0, 1.0],
+                    ],
+                    float,
+                )
+                image = cv2.undistort(
+                    image, matrix, np.array([lens["k"], 0.0, 0.0, 0.0])
+                )
             last = pts[i]
             yield i, image, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
             if i == end:
@@ -173,7 +194,7 @@ def follow(previous, current, polygon):
     return moved, int(good.sum())
 
 
-def analyze(path, pts, body):
+def analyze(path, pts, body, registered=None):
     from bisect import bisect_right
 
     import cv2
@@ -194,7 +215,9 @@ def analyze(path, pts, body):
     gyro = gyro_samples(path)
     best = previous = None
     support = None
-    for i, image, gray in frames(path, pts, start, end):
+    for i, image, gray in frames(
+        path, pts, start, end, body.get("lens"), registered or ()
+    ):
         h, w = gray.shape
         if track:
             if previous is None:
@@ -218,7 +241,7 @@ def analyze(path, pts, body):
             polygon, support = step
             previous = gray
             distance = np.median(np.linalg.norm(polygon - seed, axis=1)) / max(w, h)
-            if distance < 0.025:
+            if distance < 0.025 or (registered is not None and i not in registered):
                 continue
             # Verify against the original texture to prevent incremental drift.
             direct = follow(initial, gray, seed)
@@ -270,6 +293,17 @@ def request(body):
     path = paths.get(body.get("session"))
     if not path:
         raise ValueError("Sessione assente o modificata")
+    if body.get("action") in (
+        "trajectory",
+        "trajectory-status",
+        "posed",
+        "track-posed",
+    ):
+        if __package__:
+            from . import orbis_trajectory
+        else:
+            import orbis_trajectory
+        return orbis_trajectory.request(path, body)
     pts = timeline(path)
     if body.get("action") == "info":
         return {"count": len(pts), "duration": (pts[-1] - pts[0]) / 1e6}

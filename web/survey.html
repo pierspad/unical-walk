@@ -472,6 +472,22 @@
           <button class="icon-btn primary" id="orbis-follow">Segui area selezionata</button>
         </div>
         <input type="range" id="orbis-scrub" min="0" value="0" step=".1" aria-label="Punto di partenza del video">
+        <div class="orbis-controls">
+          <button class="icon-btn" id="orbis-solve">Ricostruisci traiettoria</button>
+          <span id="orbis-report" role="status"></span>
+        </div>
+        <canvas id="orbis-path" width="740" height="135" aria-label="Percorso orizzontale relativo al primo punto" hidden></canvas>
+        <div id="orbis-anchor" class="orbis-controls hidden">
+          <select id="orbis-datum" aria-label="Riferimento verticale al primo punto">
+            <option value="terrain">Altezza camera sul terreno LiDAR</option>
+            <option value="absolute">Quota assoluta camera (ponte o sottopasso)</option>
+          </select>
+          <label>Primo punto (m)
+            <input id="orbis-height" type="number" step="any" min=".2" max="3" placeholder="es. 1,55" required>
+          </label>
+          <button class="icon-btn primary" id="orbis-posed">Vista con posa 3D</button>
+          <small>Sul ponte inserisci la quota nota della camera sul livello del mare.</small>
+        </div>
         <p id="orbis-info" role="status"></p>
         <canvas id="orbis-preview" hidden></canvas>
         <footer>
