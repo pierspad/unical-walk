@@ -1,3 +1,10 @@
+# [1.17.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.16.0...v1.17.0) (2026-12-26)
+
+
+### Features
+
+* **survey:** actual Earth pose projection, occlusion framing, traceable parkings/venues, clean GitHub annotations ([991c41c](https://github.com/terrawalk-labs/unical-walk/commit/991c41c143fdd1d586850f27bd940bbf180b87be))
+
 # [1.16.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.15.0...v1.16.0) (2026-12-25)
 
 
